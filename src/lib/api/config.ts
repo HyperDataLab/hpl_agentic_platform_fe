@@ -22,3 +22,8 @@ export function getWritingBankUrl() {
     "",
   );
 }
+
+/** The research-writer Worker, which turns a completed run into a cited draft. Public, baked in at build. */
+export function getWriterUrl() {
+  return (process.env.NEXT_PUBLIC_WRITER_WORKER_URL || "http://localhost:8788").replace(/\/+$/, "");
+}
