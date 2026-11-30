@@ -2,40 +2,84 @@ import type { IntentKind } from "@/lib/run-stream/contract";
 
 export type RunKind = Exclude<IntentKind, "explore_dataset">;
 
-/** Cues for each kind of run, in English and Vietnamese. Checked in order: compare, then explain, then test. */
-const CUES: [RunKind, RegExp][] = [
+/** The Writing Bank's research-question framing types (`fr.question-*`), each tied to the kind of run it calls for. */
+export type QuestionFraming = "causal" | "relational" | "comparative" | "design" | "exploratory" | "descriptive";
+
+export const FRAMING_KIND: Record<QuestionFraming, RunKind> = {
+  causal: "test",
+  relational: "test",
+  comparative: "compare",
+  design: "explain",
+  exploratory: "explain",
+  descriptive: "explain",
+};
+
+export const FRAMING_LABEL: Record<QuestionFraming, string> = {
+  causal: "Causal question",
+  relational: "Relational question",
+  comparative: "Comparative question",
+  design: "Design question",
+  exploratory: "Exploratory question",
+  descriptive: "Descriptive question",
+};
+
+/** The bank id of a framing, as the Writing Bank names it. */
+export const framingId = (framing: QuestionFraming) => `fr.question-${framing}`;
+
+/**
+ * Wording that marks each framing, following the definitions and examples in the Writing Bank, in English and
+ * Vietnamese. Checked in order: an effect question stays causal even when it names alternatives ("the effect of A
+ * versus B on …"), as in the bank's own causal example.
+ */
+const CUES: [QuestionFraming, RegExp][] = [
+  ["causal", /\b(effects?|impacts?|influences?) of\b|what would happen|tác động của|ảnh hưởng của/i],
   [
-    "compare",
-    /\b(vs\.?|versus|compar\w*|better than|worse than|outperform\w*|differ\w*|which (?:is|works) better)\b|so sánh|tốt hơn|khác (?:nhau|biệt)|hơn hay/i,
+    "comparative",
+    /\b(vs\.?|versus|compar\w*|better than|worse than|outperform\w*|differ\w* (?:between|from)|which (?:is|works|performs) better)\b|so sánh|tốt hơn|khác (?:nhau|biệt)|hơn hay/i,
   ],
   [
-    "explain",
-    /^\s*(why|how|what (?:explains|drives|causes|factors|determines|mechanism))\b|\b(mechanism|explain\w*|drivers? of|factors?)\b|tại sao|vì sao|cơ chế|yếu tố nào|giải thích|như thế nào|làm sao/i,
+    "relational",
+    /\b(associat\w*|correlat\w*|relationship between|related to|predict\w*|linked to)\b|liên quan|tương quan|mối quan hệ/i,
+  ],
+  ["design", /^\s*how (?:can|could|should) (?:we |one )?(?:design|build|construct|develop)\b|thiết kế|xây dựng/i],
+  [
+    "descriptive",
+    /^\s*(how (?:often|frequently|many|much)|what (?:is|are) the (?:prevalence|distribution|frequency|rate))\b|bao nhiêu|mức độ phổ biến|tỷ lệ/i,
   ],
   [
-    "test",
-    /^\s*(does|do|is|are|can|will|did)\b|\b(whether|effect of|impact of|improv\w*|reduc\w*|increas\w*|caus\w*|predict\w*|associated)\b|có\s.+\skhông|ảnh hưởng|tác động|cải thiện|làm giảm|làm tăng|liên quan/i,
+    "exploratory",
+    /^\s*(why|how)\b|\b(mechanisms?|explain\w*|drivers? of|factors?)\b|tại sao|vì sao|cơ chế|yếu tố|giải thích|như thế nào|làm sao/i,
+  ],
+  // A yes/no question about an outcome asks for an effect.
+  [
+    "causal",
+    /^\s*(does|do|is|are|can|will|did)\b|\b(whether|improv\w*|reduc\w*|increas\w*|caus\w*)\b|có\s.+\skhông|cải thiện|làm giảm|làm tăng/i,
   ],
 ];
 
-/** The kind of run a question reads as. A question with no clear cue is treated as one to explain. */
-export function inferKind(question: string): RunKind {
+/** The Writing Bank framing a question reads as. A question with no clear cue is treated as exploratory. */
+export function inferFraming(question: string): QuestionFraming {
   const text = question.trim();
-  return CUES.find(([, re]) => re.test(text))?.[0] ?? "explain";
+  return CUES.find(([, re]) => re.test(text))?.[0] ?? "exploratory";
 }
 
-/** Example questions that start a run in one click, one per kind. */
-export const EXAMPLE_QUESTIONS: { kind: RunKind; text: string }[] = [
+/** The kind of run a question reads as, through its framing. */
+export function inferKind(question: string): RunKind {
+  return FRAMING_KIND[inferFraming(question)];
+}
+
+/** Example questions that start a run in one click, one per kind, written the way the Writing Bank frames them. */
+export const EXAMPLE_QUESTIONS: { framing: QuestionFraming; text: string }[] = [
   {
-    kind: "test",
-    text: "Does staleness-aware aggregation speed up convergence in asynchronous federated learning?",
+    framing: "causal",
+    text: "What is the effect of staleness-aware aggregation on convergence time in asynchronous federated learning with heterogeneous clients?",
   },
   {
-    kind: "compare",
-    text: "Spaced repetition vs. massed practice: which improves long-term retention in undergraduate STEM courses?",
+    framing: "comparative",
+    text: "How does spaced repetition compare with massed practice in long-term retention among undergraduate STEM students?",
   },
   {
-    kind: "explain",
-    text: "Why does sleep deprivation reduce working memory performance in young adults?",
+    framing: "exploratory",
+    text: "Why does sleep deprivation reduce working memory performance in young adults, and through which mechanisms?",
   },
 ];

@@ -28,9 +28,9 @@ import type { GateKind, IntentKind, ReviewMode, RunInput } from "@/lib/run-strea
 import { SHOW_REVIEW_MODE } from "@/lib/run-stream/features";
 
 import { ClaimTypeHint } from "./claim-type-hint";
-import { EXAMPLE_QUESTIONS, inferKind, type RunKind } from "./infer-case";
+import { EXAMPLE_QUESTIONS, FRAMING_KIND, FRAMING_LABEL, framingId, inferFraming, type RunKind } from "./infer-case";
 import { MODES, PIPELINE, RUN_MODES, STAGE_SHORT, STOP_INFO, stopsFor } from "./run-meta";
-import { LlmKeyNotice, SourcesInput, useRunSources } from "./run-sources";
+import { LlmKeyNotice, SourcesInput, selectedCorpora, useRunSources } from "./run-sources";
 
 /** Fields suggested from the words of the topic. The person keeps, removes or adds to them. */
 const FIELD_HINTS: [RegExp, string][] = [
@@ -220,8 +220,9 @@ export function useTopicDraft(prefix: string) {
     intent: intent.trim().length > 0 && intent.trim().length < MIN_INTENT,
   };
   const missing = (Object.keys(short) as Need[]).filter((need) => short[need]);
-  // The kind the person picked, or the one the question reads as.
-  const effectiveKind: RunKind = kind && kind !== "explore_dataset" ? kind : inferKind(topic);
+  // The kind the person picked, or the one the question reads as through its Writing Bank framing.
+  const framing = inferFraming(topic);
+  const effectiveKind: RunKind = kind && kind !== "explore_dataset" ? kind : FRAMING_KIND[framing];
   // Fields suggested by the bank from the topic, once typing has paused. A late answer for an older topic is never used.
   const [settled, setSettled] = useState("");
   useEffect(() => {
@@ -294,6 +295,8 @@ export function useTopicDraft(prefix: string) {
     kind,
     setKind,
     effectiveKind,
+    /** The Writing Bank research-question framing the question reads as. */
+    framing,
     intent,
     setIntent,
     context,
@@ -440,7 +443,12 @@ function ExampleQuestions({ draft }: { draft: TopicDraft }) {
             className="flex items-start gap-2 rounded-md px-2 py-1.5 text-left text-sm outline-none hover:bg-muted/60 focus-visible:ring-3 focus-visible:ring-ring/50"
           >
             <Sparkles className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
-            <span>{example.text}</span>
+            <span>
+              {example.text}
+              <span className="ml-1.5 whitespace-nowrap rounded bg-muted px-1 py-px text-[11px] text-muted-foreground">
+                {FRAMING_LABEL[example.framing]}
+              </span>
+            </span>
           </button>
         ))}
       </div>
@@ -448,9 +456,21 @@ function ExampleQuestions({ draft }: { draft: TopicDraft }) {
   );
 }
 
+/** The bank framings shown for the chosen kind, with the one the question reads as first when it fits that kind. */
+function framingsFor(draft: TopicDraft) {
+  const own = framingId(draft.framing);
+  const related = INTENT_FRAMINGS[draft.effectiveKind];
+  return FRAMING_KIND[draft.framing] === draft.effectiveKind && draft.topic.trim()
+    ? [own, ...related.filter((id) => id !== own)]
+    : related;
+}
+
 /** What the run is for: the kind of answer, read from the question until the person picks one, and an optional purpose. */
 export function IntentInput({ draft }: { draft: TopicDraft }) {
   const { ids } = draft;
+  const autoLine = draft.topic.trim()
+    ? `Your question reads as a ${FRAMING_LABEL[draft.framing].toLowerCase()} in the Writing Bank's terms. Pick another if it's wrong.`
+    : "Read from your question once you type it.";
   const intentInvalid = draft.invalid("intent");
   return (
     <>
@@ -487,13 +507,10 @@ export function IntentInput({ draft }: { draft: TopicDraft }) {
               </button>
             </>
           ) : (
-            "Read from your question. Pick another if it's wrong."
+            autoLine
           )}
         </FieldDescription>
-        <ClaimTypeHint
-          ids={INTENT_CLAIM_TYPES[draft.effectiveKind]}
-          framingIds={INTENT_FRAMINGS[draft.effectiveKind]}
-        />
+        <ClaimTypeHint ids={INTENT_CLAIM_TYPES[draft.effectiveKind]} framingIds={framingsFor(draft)} />
       </Field>
       <Field data-invalid={intentInvalid}>
         <FieldLabel htmlFor={ids.intent}>What will you do with the result? (optional)</FieldLabel>
@@ -592,9 +609,10 @@ export function RunOptions({
     if (intentInvalid) setOpen(true);
   }, [intentInvalid]);
   const kind = INTENTS.find((it) => it.kind === draft.effectiveKind)?.label ?? "";
-  const extras = Object.values(sources).filter((v) => v !== undefined && v !== false).length;
+  const corpora = selectedCorpora(sources).length;
+  const extras = corpora + [sources.lab_kg, sources.sciatlas, sources.fulltext].filter(Boolean).length;
   const summary = [
-    `${kind}${draft.kind ? "" : " (detected)"}`,
+    draft.kind ? kind : `${kind} (${FRAMING_LABEL[draft.framing].toLowerCase()})`,
     draft.fields.length ? listed(draft.fields.slice(0, 3)) + (draft.fields.length > 3 ? " …" : "") : null,
     extras ? `OpenAlex + ${extras} more source${extras > 1 ? "s" : ""}` : "OpenAlex",
     mode && SHOW_REVIEW_MODE ? `${MODES[mode].label} involvement` : null,

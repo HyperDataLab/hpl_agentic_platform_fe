@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { EXAMPLE_QUESTIONS, inferKind } from "./infer-case";
+import { EXAMPLE_QUESTIONS, inferFraming, inferKind } from "./infer-case";
 
 describe("inferKind", () => {
   it("reads comparisons", () => {
@@ -23,8 +23,29 @@ describe("inferKind", () => {
   it("falls back to explain without a cue", () => {
     expect(inferKind("Urban heat islands in Southeast Asian cities")).toBe("explain");
   });
+});
 
-  it("gives examples that read as their own kind", () => {
-    for (const example of EXAMPLE_QUESTIONS) expect(inferKind(example.text)).toBe(example.kind);
+describe("inferFraming", () => {
+  it("follows the Writing Bank's research-question examples", () => {
+    expect(
+      inferFraming(
+        "How does the tail latency of eager indexing compare with lazy indexing under the same burst workload?",
+      ),
+    ).toBe("comparative");
+    expect(
+      inferFraming(
+        "How is code ownership turnover associated with review latency among pull requests in infrastructure projects?",
+      ),
+    ).toBe("relational");
+    expect(
+      inferFraming(
+        "What is the effect of enabling incremental compilation versus a clean rebuild on waiting time for developers?",
+      ),
+    ).toBe("causal");
+    expect(inferFraming("How frequently do CI jobs fail because of dependency resolution?")).toBe("descriptive");
+  });
+
+  it("gives examples that read as their own framing", () => {
+    for (const example of EXAMPLE_QUESTIONS) expect(inferFraming(example.text)).toBe(example.framing);
   });
 });

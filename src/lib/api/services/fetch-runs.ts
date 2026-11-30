@@ -12,8 +12,10 @@ export { RunStatus } from "@/types/enums";
 
 /** Where a run reads papers from, besides the open literature search. */
 export interface RunSources {
-  /** A PaperLab corpus, used as seed papers. */
+  /** A PaperLab corpus, used as seed papers. Engines that read `corpus_ids` take it as the first of them. */
   corpus_id?: string;
+  /** Every PaperLab corpus picked, `corpus_id` included; older engines ignore it and read `corpus_id` only. */
+  corpus_ids?: string[];
   /** The lab's knowledge graph of papers. */
   lab_kg?: boolean;
   sciatlas?: boolean;
