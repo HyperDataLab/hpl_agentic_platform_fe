@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { cn } from "cn";
-import { ArrowDown, ArrowLeft, ArrowRight, PanelRight, Pause, Play, Square } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowRight, PanelRight, Pause, Play, Square, SquarePen } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
@@ -34,6 +34,7 @@ import { useStageHold } from "./stage-hold";
 import { StageScreen } from "./stage-screen";
 import { StageTrack } from "./stage-track";
 import { BusyContext, WorkspaceContext } from "./workspace-context";
+import { WriterSheet } from "./writer";
 import {
   closeWritingPreview,
   HOST,
@@ -99,6 +100,7 @@ function RunWorkspace({ session }: { session: RunSession }) {
   const [minimized, setMinimized] = useState(false);
   const [asideOpen, setAsideOpen] = useState(true);
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [writerOpen, setWriterOpen] = useState(false);
   const [stepPause, setStepPause] = useState(false);
   const [holding, setHolding] = useState(false);
   const [answering, setAnswering] = useState(false);
@@ -278,6 +280,17 @@ function RunWorkspace({ session }: { session: RunSession }) {
               </>
             )}
             {session.pipeline && !ended && <StopRun session={session} />}
+            {session.pipeline && state.completed && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setWriterOpen(true)}
+                title="Write a cited document from this run"
+              >
+                <SquarePen />
+                Writer
+              </Button>
+            )}
             <Button
               variant="ghost"
               size="icon-sm"
@@ -478,6 +491,7 @@ function RunWorkspace({ session }: { session: RunSession }) {
             )}
           </div>
         )}
+        <WriterSheet open={writerOpen} onOpenChange={setWriterOpen} projectId={session.projectId} runId={runId} />
         <Sheet open={detailsOpen} onOpenChange={setDetailsOpen}>
           <SheetContent side="bottom" className="h-[80vh] p-0">
             <SheetHeader className="sr-only">

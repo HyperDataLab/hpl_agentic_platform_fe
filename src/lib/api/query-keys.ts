@@ -66,3 +66,15 @@ export const adminKeys = {
   models: () => ["admin", "models"] as const,
   integrations: () => ["admin", "integrations"] as const,
 };
+export const writingKeys = {
+  all: (projectId: string) => ["projects", "detail", projectId, "writings"] as const,
+  lists: (projectId: string) => ["projects", "detail", projectId, "writings", "list"] as const,
+  list: (projectId: string, runId?: string) => ["projects", "detail", projectId, "writings", "list", runId] as const,
+  detail: (projectId: string, writingId: string) => ["projects", "detail", projectId, "writings", writingId] as const,
+  issues: (projectId: string, writingId: string) =>
+    ["projects", "detail", projectId, "writings", writingId, "issues"] as const,
+  quality: (projectId: string, writingId: string) =>
+    ["projects", "detail", projectId, "writings", writingId, "quality"] as const,
+  draft: (projectId: string, writingId: string) =>
+    ["projects", "detail", projectId, "writings", writingId, "draft.md"] as const,
+};
