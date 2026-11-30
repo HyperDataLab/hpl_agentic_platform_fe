@@ -11,6 +11,7 @@ import type { RunState, StageState } from "@/lib/run-stream/run-state";
 import { liveStageKey, pipelineLabel } from "@/lib/run-stream/selectors";
 
 import { AnimatedNumber } from "./animated-number";
+import { NarrationPanel } from "./narration-panel";
 import { AgentAvatar, PulseDot } from "./run-bits";
 import { DataScene } from "./scenes/data-scene";
 import { ExperimentScene } from "./scenes/experiment-scene";
@@ -420,6 +421,7 @@ export function StageScreen({
         planned={state.plan.find((s) => s.key === stageKey)}
         ended={state.lifecycle === "failed"}
       />
+      <NarrationPanel state={state} stageKey={stageKey} />
       {endsHere && content.stage === "hypothesize" && <RunEnd state={state} count={set(content).length} />}
       {endsHere && content.stage === "map" && (
         <RunEnd state={state} count={content.nodes.filter((n) => n.type === "hypothesis").length - dropped(state)} />
