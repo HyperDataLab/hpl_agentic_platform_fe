@@ -31,16 +31,9 @@ import {
   STOP_INFO,
   stopsFor,
 } from "./run-meta";
-import { LlmKeyNotice, SourcesInput, useRunSources } from "./run-sources";
+import { LlmKeyNotice, useRunSources } from "./run-sources";
 import { compactNumber, RunStats } from "./run-stats";
-import {
-  CaseDetailsInput,
-  FieldsInput,
-  IntentInput,
-  StartRunDialog,
-  TopicInput,
-  useTopicDraft,
-} from "./start-run-dialog";
+import { RunOptions, StartRunDialog, TopicInput, useTopicDraft } from "./start-run-dialog";
 import { openWritingPreview, useWritingPreviewState } from "./writing/engine";
 
 function SectionTitle({ title, aside }: { title: string; aside?: string }) {
@@ -74,6 +67,7 @@ function TopicComposer({
   const nouns = stops.map((k) => STOP_INFO[k].noun);
   const approves = nouns.length > 1 ? `${nouns.slice(0, -1).join(", ")} and ${nouns[nouns.length - 1]}` : nouns[0];
   const start = async () => {
+    if (starting) return;
     const input = draft.input();
     if (!input) return;
     setStarting(true);
@@ -94,13 +88,12 @@ function TopicComposer({
           Next research run
         </span>
         <LlmKeyNotice />
-        <TopicInput draft={draft} className="font-(family-name:--font-lora) font-normal text-[22px] leading-snug" />
-        <IntentInput draft={draft} />
-        <div className="grid gap-5 md:grid-cols-2">
-          <FieldsInput draft={draft} />
-          <SourcesInput value={sources} onChange={setSources} />
-        </div>
-        <CaseDetailsInput draft={draft} />
+        <TopicInput
+          draft={draft}
+          className="font-(family-name:--font-lora) font-normal text-[22px] leading-snug"
+          onSubmit={canWrite ? start : undefined}
+        />
+        <RunOptions draft={draft} sources={sources} onSourcesChange={setSources} />
         <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
           <span className="flex min-w-0 max-w-[60ch] items-start gap-2 text-muted-foreground text-xs">
             <Flag className="mt-px size-3.5 shrink-0" />
