@@ -4,7 +4,7 @@ import { type ReactNode, useEffect, useState } from "react";
 
 import { useQuery } from "@tanstack/react-query";
 import { cn } from "cn";
-import { ArrowRight, Check, ChevronRight, Flag, Info, Play, Plus, Sparkles, X } from "lucide-react";
+import { ChevronRight, Flag, Play, Plus, Sparkles, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { toast } from "sonner";
 
@@ -21,23 +21,16 @@ import {
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { classifyTopic, MAX_CLASSIFY_CHARS, MIN_CLASSIFY_CHARS } from "@/lib/api/services/fetch-bank";
 import type { RunSources } from "@/lib/api/services/fetch-runs";
 import type { GateKind, IntentKind, ReviewMode, RunInput } from "@/lib/run-stream/contract";
-import { SHOW_DATA_STAGE, SHOW_REVIEW_MODE } from "@/lib/run-stream/features";
-import { DATASET } from "@/lib/run-stream/mock/scenario";
+import { SHOW_REVIEW_MODE } from "@/lib/run-stream/features";
 
 import { ClaimTypeHint } from "./claim-type-hint";
+import { EXAMPLE_QUESTIONS, FRAMING_KIND, FRAMING_LABEL, framingId, inferFraming, type RunKind } from "./infer-case";
 import { MODES, PIPELINE, RUN_MODES, STAGE_SHORT, STOP_INFO, stopsFor } from "./run-meta";
-import { LlmKeyNotice, SourcesInput, useRunSources } from "./run-sources";
-
-const STEPS = [
-  "Your question",
-  ...(SHOW_DATA_STAGE ? ["Data"] : []),
-  ...(SHOW_REVIEW_MODE ? ["Your involvement"] : []),
-];
+import { LlmKeyNotice, SourcesInput, selectedCorpora, useRunSources } from "./run-sources";
 
 /** Fields suggested from the words of the topic. The person keeps, removes or adds to them. */
 const FIELD_HINTS: [RegExp, string][] = [
@@ -59,6 +52,8 @@ const MIN_TOPIC = 12;
 const SUGGEST_DELAY_MS = 800;
 const MAX_TOPIC = 2000;
 const MAX_FIELDS = 6;
+/** Fields picked for the person before they open the options. */
+const AUTO_FIELDS = 3;
 const MIN_INTENT = 12;
 const MAX_CONTEXT = 4000;
 const MAX_ITEM = 500;
@@ -66,7 +61,7 @@ const MAX_CONSTRAINTS = 20;
 const MAX_REFERENCES = 30;
 
 /** What the researcher means to do. Exploring a dataset needs a dataset, which this form does not pick yet. */
-export const INTENTS: { kind: Exclude<IntentKind, "explore_dataset">; label: string; line: string }[] = [
+export const INTENTS: { kind: RunKind; label: string; line: string }[] = [
   { kind: "test", label: "Test a claim", line: "Check a claim you already hold." },
   { kind: "compare", label: "Compare", line: "Compare methods, conditions or groups." },
   { kind: "explain", label: "Explain", line: "Find what explains an outcome." },
@@ -92,12 +87,6 @@ const lines = (text: string) =>
     .map((line) => line.trim())
     .filter(Boolean);
 
-/** What Popper derives from the topic on its own, in the Scope stage. */
-const DERIVED = [
-  ["Goal", "in five parts: title, problem, objective, scope, success"],
-  ["Sub-questions", "that don't overlap and together cover the topic, ranked"],
-  ["Topic score", "for novelty, specificity and feasibility, out of 10"],
-] as const;
 const ORDER: GateKind[] = ["charter", "scope", "screen", "hypotheses", "accept", "decision", "report", "publish"];
 
 /** Stops a run in this mode makes: the charter, then the stage stops. */
@@ -185,11 +174,10 @@ export function StopsPreview({ mode }: { mode: ReviewMode }) {
 }
 
 /** The parts a run cannot start without, and how the form names them when one is missing. */
-type Need = "topic" | "kind" | "intent";
+type Need = "topic" | "intent";
 const NEEDS: Record<Need, string> = {
   topic: "your question",
-  kind: "what the run should do",
-  intent: "what you will do with the result",
+  intent: "a full sentence on what you will do with the result",
 };
 
 const listed = (items: string[]) =>
@@ -225,13 +213,16 @@ export function useTopicDraft(prefix: string) {
     field: `${prefix}-field`,
     case: `${prefix}-case`,
   };
+  // Only the question is required. The kind is read from it, and the purpose is optional: once typed, it needs a
+  // full sentence.
   const short: Record<Need, boolean> = {
     topic: topic.trim().length < MIN_TOPIC,
-    kind: kind === null,
-    intent: intent.trim().length < MIN_INTENT,
+    intent: intent.trim().length > 0 && intent.trim().length < MIN_INTENT,
   };
   const missing = (Object.keys(short) as Need[]).filter((need) => short[need]);
-  const fields = [...new Set([...suggestFields(topic).filter((f) => !removed.includes(f)), ...added])];
+  // The kind the person picked, or the one the question reads as through its Writing Bank framing.
+  const framing = inferFraming(topic);
+  const effectiveKind: RunKind = kind && kind !== "explore_dataset" ? kind : FRAMING_KIND[framing];
   // Fields suggested by the bank from the topic, once typing has paused. A late answer for an older topic is never used.
   const [settled, setSettled] = useState("");
   useEffect(() => {
@@ -246,14 +237,23 @@ export function useTopicDraft(prefix: string) {
     retry: false,
   });
   const current = settled === topic.trim() ? classified.data : null;
-  const bankSuggestions = [
+  const bankNames = [
     ...new Map(
       (current ?? [])
         .flatMap((item) => [item.subfield.name, item.topic.name])
         .filter((name) => name.length >= 2 && name.length <= 60)
         .map((name) => [name.toLowerCase(), name] as const),
     ).values(),
-  ].filter((name) => !fields.some((f) => f.toLowerCase() === name.toLowerCase()));
+  ];
+  const has = (list: string[], name: string) => list.some((f) => f.toLowerCase() === name.toLowerCase());
+  // Fields picked for the person: the ones the words suggest, topped up from OpenAlex. Removed ones stay removed.
+  const picked = suggestFields(topic).filter((f) => !removed.includes(f));
+  for (const name of bankNames) {
+    if (picked.length >= AUTO_FIELDS) break;
+    if (!removed.includes(name) && !has(picked, name)) picked.push(name);
+  }
+  const fields = [...picked, ...added.filter((f) => !has(picked, f))].slice(0, MAX_FIELDS);
+  const bankSuggestions = bankNames.filter((name) => !has(fields, name));
   const addSuggested = (name: string) => {
     if (fields.length >= MAX_FIELDS || fields.some((f) => f.toLowerCase() === name.toLowerCase())) return;
     setAdded((list) => [...list, name]);
@@ -284,19 +284,19 @@ export function useTopicDraft(prefix: string) {
     setChecked(true);
     toast.error(`Still needed: ${listed(missing.map((need) => NEEDS[need]))}.`);
     const first = missing[0];
-    const target =
-      first === "kind"
-        ? document.querySelector<HTMLElement>(`#${ids.kind} [role="radio"]`)
-        : document.getElementById(ids[first]);
-    target?.focus();
+    document.getElementById(ids[first])?.focus();
     return false;
   };
   return {
     ids,
     topic,
     setTopic,
+    /** The kind the person picked; null while it is read from the question. */
     kind,
     setKind,
+    effectiveKind,
+    /** The Writing Bank research-question framing the question reads as. */
+    framing,
     intent,
     setIntent,
     context,
@@ -333,7 +333,7 @@ export function useTopicDraft(prefix: string) {
     },
     /** What the run starts from, or null after saying why it can't start yet. */
     input: (): RunInput | null => {
-      if (!check() || !kind) return null;
+      if (!check()) return null;
       if (fields.length > MAX_FIELDS) {
         toast.error(`Keep at most ${MAX_FIELDS} fields.`);
         return null;
@@ -358,7 +358,8 @@ export function useTopicDraft(prefix: string) {
       }
       return {
         problem: topic.trim(),
-        intent: { kind, text: intent.trim() },
+        // Without a stated purpose, the question itself is the intent, as for runs started elsewhere.
+        intent: { kind: effectiveKind, text: intent.trim() || topic.trim() },
         context: context.trim(),
         constraints: limits,
         references: refs.map((citation) => ({ citation })),
@@ -384,10 +385,13 @@ export function TopicInput({
   draft,
   className,
   autoFocus,
+  onSubmit,
 }: {
   draft: TopicDraft;
   className?: string;
   autoFocus?: boolean;
+  /** Ctrl/Cmd+Enter in the box starts the run. */
+  onSubmit?: () => void;
 }) {
   const invalid = draft.invalid("topic");
   return (
@@ -399,33 +403,82 @@ export function TopicInput({
         id={draft.ids.topic}
         value={draft.topic}
         onChange={(e) => draft.setTopic(e.target.value)}
+        onKeyDown={(e) => {
+          if (onSubmit && e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+            e.preventDefault();
+            onSubmit();
+          }
+        }}
         maxLength={MAX_TOPIC}
         aria-invalid={invalid}
-        placeholder="One question you want answered, such as: does staleness-aware aggregation speed up convergence in asynchronous federated learning?"
+        placeholder="Ask it like you would ask a colleague. English or Vietnamese both work."
         className="font-(family-name:--font-lora) min-h-24 text-[17px] text-foreground leading-snug md:text-[17px]"
         autoFocus={autoFocus}
       />
-      <Hint need={lengthHint(draft.topic, MIN_TOPIC) ?? `${draft.words} words`}>
-        {invalid
-          ? `Write the question the run should answer, in at least ${MIN_TOPIC} characters.`
-          : "Write it as one question. You don't list sub-questions; Popper derives them."}
-      </Hint>
+      {invalid ? (
+        <Hint need={lengthHint(draft.topic, MIN_TOPIC)}>
+          Write the question the run should answer, in at least {MIN_TOPIC} characters.
+        </Hint>
+      ) : (
+        !draft.topic.trim() && <ExampleQuestions draft={draft} />
+      )}
     </Field>
   );
 }
 
-/** What the run is for: the kind of answer, and what you will do with it. Both are part of the case. */
+/** One-click questions for an empty box, so nobody starts from a blank page. */
+function ExampleQuestions({ draft }: { draft: TopicDraft }) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <span className="text-muted-foreground text-xs">Or start from an example:</span>
+      <div className="flex flex-col gap-1">
+        {EXAMPLE_QUESTIONS.map((example) => (
+          <button
+            key={example.text}
+            type="button"
+            onClick={() => {
+              draft.setTopic(example.text);
+              document.getElementById(draft.ids.topic)?.focus();
+            }}
+            className="flex items-start gap-2 rounded-md px-2 py-1.5 text-left text-sm outline-none hover:bg-muted/60 focus-visible:ring-3 focus-visible:ring-ring/50"
+          >
+            <Sparkles className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
+            <span>
+              {example.text}
+              <span className="ml-1.5 whitespace-nowrap rounded bg-muted px-1 py-px text-[11px] text-muted-foreground">
+                {FRAMING_LABEL[example.framing]}
+              </span>
+            </span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** The bank framings shown for the chosen kind, with the one the question reads as first when it fits that kind. */
+function framingsFor(draft: TopicDraft) {
+  const own = framingId(draft.framing);
+  const related = INTENT_FRAMINGS[draft.effectiveKind];
+  return FRAMING_KIND[draft.framing] === draft.effectiveKind && draft.topic.trim()
+    ? [own, ...related.filter((id) => id !== own)]
+    : related;
+}
+
+/** What the run is for: the kind of answer, read from the question until the person picks one, and an optional purpose. */
 export function IntentInput({ draft }: { draft: TopicDraft }) {
   const { ids } = draft;
-  const kindInvalid = draft.invalid("kind");
+  const autoLine = draft.topic.trim()
+    ? `Your question reads as a ${FRAMING_LABEL[draft.framing].toLowerCase()} in the Writing Bank's terms. Pick another if it's wrong.`
+    : "Read from your question once you type it.";
   const intentInvalid = draft.invalid("intent");
   return (
     <>
-      <Field data-invalid={kindInvalid}>
+      <Field>
         <FieldLabel id={`${ids.kind}-label`}>What should the run do?</FieldLabel>
         <RadioGroup
           id={ids.kind}
-          value={draft.kind ?? ""}
+          value={draft.effectiveKind}
           onValueChange={(value) => draft.setKind(value as IntentKind)}
           aria-labelledby={`${ids.kind}-label`}
           className="grid gap-2 sm:grid-cols-3"
@@ -435,29 +488,32 @@ export function IntentInput({ draft }: { draft: TopicDraft }) {
               key={it.kind}
               htmlFor={`${ids.kind}-${it.kind}`}
               className={cn(
-                "grid cursor-pointer grid-cols-[auto_1fr] gap-x-2.5 gap-y-0.5 rounded-xl border px-3.5 py-3 transition-[background-color,box-shadow,border-color] hover:bg-muted/60",
-                draft.kind === it.kind && "border-foreground ring-1 ring-foreground",
-                kindInvalid && "border-destructive/50",
+                "grid cursor-pointer grid-cols-[auto_1fr] gap-x-2.5 gap-y-0.5 rounded-xl border bg-background px-3.5 py-3 transition-[background-color,box-shadow,border-color] hover:bg-muted/60",
+                draft.effectiveKind === it.kind && "border-foreground ring-1 ring-foreground",
               )}
             >
-              <RadioGroupItem
-                id={`${ids.kind}-${it.kind}`}
-                value={it.kind}
-                aria-invalid={kindInvalid}
-                className="row-span-2 mt-0.5"
-              />
+              <RadioGroupItem id={`${ids.kind}-${it.kind}`} value={it.kind} className="row-span-2 mt-0.5" />
               <span className="font-semibold text-foreground text-sm">{it.label}</span>
               <span className="text-muted-foreground text-xs leading-snug">{it.line}</span>
             </label>
           ))}
         </RadioGroup>
-        {kindInvalid && <FieldDescription>Pick the kind of answer you need.</FieldDescription>}
-        {draft.kind && draft.kind !== "explore_dataset" && (
-          <ClaimTypeHint ids={INTENT_CLAIM_TYPES[draft.kind]} framingIds={INTENT_FRAMINGS[draft.kind]} />
-        )}
+        <FieldDescription>
+          {draft.kind ? (
+            <>
+              You picked this.{" "}
+              <button type="button" className="underline underline-offset-4" onClick={() => draft.setKind(null)}>
+                Read it from my question again
+              </button>
+            </>
+          ) : (
+            autoLine
+          )}
+        </FieldDescription>
+        <ClaimTypeHint ids={INTENT_CLAIM_TYPES[draft.effectiveKind]} framingIds={framingsFor(draft)} />
       </Field>
       <Field data-invalid={intentInvalid}>
-        <FieldLabel htmlFor={ids.intent}>What will you do with the result?</FieldLabel>
+        <FieldLabel htmlFor={ids.intent}>What will you do with the result? (optional)</FieldLabel>
         <Input
           id={ids.intent}
           value={draft.intent}
@@ -465,72 +521,174 @@ export function IntentInput({ draft }: { draft: TopicDraft }) {
           maxLength={MAX_TOPIC}
           aria-invalid={intentInvalid}
           placeholder="Decide which aggregation rule to use in our asynchronous FL testbed"
-          className="text-foreground"
+          className="bg-background text-foreground"
         />
-        <Hint need={lengthHint(draft.intent, MIN_INTENT)}>
+        <Hint need={draft.intent.trim() ? lengthHint(draft.intent, MIN_INTENT) : null}>
           {intentInvalid
-            ? `Say in one sentence what the answer is for, in at least ${MIN_INTENT} characters.`
-            : "One sentence. It tells the PI what a useful answer looks like."}
+            ? `Say in one sentence what the answer is for, in at least ${MIN_INTENT} characters, or leave it empty.`
+            : "Helps the PI judge what a useful answer looks like. Left empty, it aims to answer the question itself."}
         </Hint>
       </Field>
     </>
   );
 }
 
-/** The optional parts of the case, kept apart from what a run needs. None blocks the run. */
+/** The optional parts of the case. None blocks the run. */
 export function CaseDetailsInput({ draft }: { draft: TopicDraft }) {
   const id = draft.ids.case;
-  const filled = [draft.context, draft.constraints, draft.references].filter((v) => v.trim()).length;
+  return (
+    <>
+      <Field>
+        <FieldLabel htmlFor={`${id}-context`}>Context</FieldLabel>
+        <Textarea
+          id={`${id}-context`}
+          value={draft.context}
+          onChange={(e) => draft.setContext(e.target.value)}
+          maxLength={MAX_CONTEXT}
+          placeholder="Background the agents should know: your setting, what you have tried, who the result is for."
+          className="min-h-20 bg-background"
+        />
+      </Field>
+      <Field>
+        <FieldLabel htmlFor={`${id}-constraints`}>Constraints</FieldLabel>
+        <Textarea
+          id={`${id}-constraints`}
+          value={draft.constraints}
+          onChange={(e) => draft.setConstraints(e.target.value)}
+          placeholder={"One per line, for example:\nOnly public datasets\nNo studies before 2015"}
+          className="min-h-20 bg-background"
+        />
+      </Field>
+      <Field>
+        <FieldLabel htmlFor={`${id}-references`}>Papers you already know</FieldLabel>
+        <Textarea
+          id={`${id}-references`}
+          value={draft.references}
+          onChange={(e) => draft.setReferences(e.target.value)}
+          placeholder={"One per line: a DOI, a URL or a title, for example:\nhttps://arxiv.org/abs/1602.05629"}
+          className="min-h-20 bg-background"
+        />
+        <FieldDescription>The literature search starts from them.</FieldDescription>
+      </Field>
+    </>
+  );
+}
+
+/** A section inside the options, with a small heading. */
+function OptionGroup({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="flex flex-col gap-4">
+      <h3 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">{title}</h3>
+      {children}
+    </section>
+  );
+}
+
+/**
+ * Everything besides the question, folded away behind one line that says what the run will do with the defaults.
+ * Nothing in here is needed to start.
+ */
+export function RunOptions({
+  draft,
+  sources,
+  onSourcesChange,
+  mode,
+  onModeChange,
+}: {
+  draft: TopicDraft;
+  sources: RunSources;
+  onSourcesChange(sources: RunSources): void;
+  /** Shown when the involvement is picked here; the composer has its own toggle. */
+  mode?: ReviewMode;
+  onModeChange?(mode: ReviewMode): void;
+}) {
   const [open, setOpen] = useState(false);
+  // Open the options when a start was refused over something in them.
+  const intentInvalid = draft.invalid("intent");
+  useEffect(() => {
+    if (intentInvalid) setOpen(true);
+  }, [intentInvalid]);
+  const kind = INTENTS.find((it) => it.kind === draft.effectiveKind)?.label ?? "";
+  const corpora = selectedCorpora(sources).length;
+  const extras = corpora + [sources.lab_kg, sources.sciatlas, sources.fulltext].filter(Boolean).length;
+  const summary = [
+    draft.kind ? kind : `${kind} (${FRAMING_LABEL[draft.framing].toLowerCase()})`,
+    draft.fields.length ? listed(draft.fields.slice(0, 3)) + (draft.fields.length > 3 ? " …" : "") : null,
+    extras ? `OpenAlex + ${extras} more source${extras > 1 ? "s" : ""}` : "OpenAlex",
+    mode && SHOW_REVIEW_MODE ? `${MODES[mode].label} involvement` : null,
+  ].filter(Boolean);
   return (
     <Collapsible open={open} onOpenChange={setOpen}>
       <CollapsibleTrigger asChild>
         <button
           type="button"
-          className="-mx-1.5 flex items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-sm outline-none hover:bg-muted/60 focus-visible:ring-3 focus-visible:ring-ring/50"
+          className="-mx-1.5 flex w-[calc(100%+0.75rem)] items-start gap-1.5 rounded-md px-1.5 py-1 text-left text-sm outline-none hover:bg-muted/60 focus-visible:ring-3 focus-visible:ring-ring/50"
         >
-          <ChevronRight className={cn("size-4 text-muted-foreground transition-transform", open && "rotate-90")} />
-          <span className="font-medium">Context, constraints and references</span>
-          <span className="text-muted-foreground text-xs">{filled ? `${filled} of 3 added` : "Optional"}</span>
+          <ChevronRight
+            className={cn("mt-0.5 size-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-90")}
+          />
+          <span className="flex min-w-0 flex-col">
+            <span className="font-medium">Options</span>
+            <span className="text-muted-foreground text-xs">
+              {draft.topic.trim().length >= MIN_TOPIC
+                ? `${summary.join(" · ")}. Fine to leave as is.`
+                : "Run type, fields and sources are set from your question. Fine to leave as is."}
+            </span>
+          </span>
         </button>
       </CollapsibleTrigger>
-      <CollapsibleContent className="mt-3 flex flex-col gap-4 rounded-xl bg-muted/50 p-4">
-        <p className="text-muted-foreground text-xs">
-          Every stage reads these. Left empty, the PI fills the gaps with its own assumptions.
-        </p>
-        <Field>
-          <FieldLabel htmlFor={`${id}-context`}>Context</FieldLabel>
-          <Textarea
-            id={`${id}-context`}
-            value={draft.context}
-            onChange={(e) => draft.setContext(e.target.value)}
-            maxLength={MAX_CONTEXT}
-            placeholder="Background the agents should know: your setting, what you have tried, who the result is for."
-            className="min-h-20 bg-background"
-          />
-        </Field>
-        <Field>
-          <FieldLabel htmlFor={`${id}-constraints`}>Constraints</FieldLabel>
-          <Textarea
-            id={`${id}-constraints`}
-            value={draft.constraints}
-            onChange={(e) => draft.setConstraints(e.target.value)}
-            placeholder={"One per line, for example:\nOnly public datasets\nNo studies before 2015"}
-            className="min-h-20 bg-background"
-          />
-          <FieldDescription>Limits every stage must respect. One per line.</FieldDescription>
-        </Field>
-        <Field>
-          <FieldLabel htmlFor={`${id}-references`}>Papers you already know</FieldLabel>
-          <Textarea
-            id={`${id}-references`}
-            value={draft.references}
-            onChange={(e) => draft.setReferences(e.target.value)}
-            placeholder={"One per line: a DOI, a URL or a title, for example:\nhttps://arxiv.org/abs/1602.05629"}
-            className="min-h-20 bg-background"
-          />
-          <FieldDescription>The literature search starts from them. One per line.</FieldDescription>
-        </Field>
+      <CollapsibleContent className="mt-3 flex flex-col gap-6 rounded-xl bg-muted/50 p-4">
+        <OptionGroup title="Goal">
+          <IntentInput draft={draft} />
+        </OptionGroup>
+        <OptionGroup title="Where to look">
+          <FieldsInput draft={draft} />
+          <SourcesInput value={sources} onChange={onSourcesChange} />
+        </OptionGroup>
+        {mode && onModeChange && SHOW_REVIEW_MODE && (
+          <OptionGroup title="Your involvement">
+            <Field>
+              <FieldLabel>How often should Popper stop and ask you?</FieldLabel>
+              <RadioGroup
+                value={mode}
+                onValueChange={(v) => onModeChange(v as ReviewMode)}
+                className="grid gap-2 sm:grid-cols-2"
+              >
+                {RUN_MODES.map((key) => (
+                  <label
+                    key={key}
+                    htmlFor={`${draft.ids.case}-mode-${key}`}
+                    className={cn(
+                      "grid cursor-pointer grid-cols-[auto_1fr] gap-x-2.5 gap-y-0.5 rounded-xl border bg-background px-3.5 py-3 transition-[background-color,box-shadow,border-color] hover:bg-muted/60",
+                      mode === key && "border-foreground ring-1 ring-foreground",
+                    )}
+                  >
+                    <RadioGroupItem id={`${draft.ids.case}-mode-${key}`} value={key} className="row-span-2 mt-0.5" />
+                    <span className="flex items-center gap-2 font-semibold text-sm">
+                      {MODES[key].label}
+                      {key === "light" && (
+                        <span className="rounded-full bg-muted px-1.5 py-px font-medium text-[11px] text-muted-foreground">
+                          Recommended
+                        </span>
+                      )}
+                      <span className="ml-auto font-mono font-normal text-[11px] text-muted-foreground">
+                        {stopCount(key) ? `${stopCount(key)} stops+` : "0 stops"}
+                      </span>
+                    </span>
+                    <span className="text-muted-foreground text-xs leading-snug">{MODES[key].line}</span>
+                  </label>
+                ))}
+              </RadioGroup>
+            </Field>
+            <StopsPreview mode={mode} />
+          </OptionGroup>
+        )}
+        <OptionGroup title="More context">
+          <p className="-mt-2 text-muted-foreground text-xs">
+            Every stage reads these. Left empty, the PI fills the gaps with its own assumptions.
+          </p>
+          <CaseDetailsInput draft={draft} />
+        </OptionGroup>
       </CollapsibleContent>
     </Collapsible>
   );
@@ -608,7 +766,7 @@ export function FieldsInput({ draft }: { draft: TopicDraft }) {
       )}
       <FieldDescription>
         {fields.length
-          ? "Suggested from your topic. They decide which skills and sources the agents use."
+          ? "Picked from your question. They decide which skills and sources the agents use."
           : "Fields appear as you type. You can also add your own."}
       </FieldDescription>
     </Field>
@@ -627,13 +785,12 @@ export function StartRunDialog({
   /** The dialog shows the start as pending until this settles. */
   onStart(mode: ReviewMode, input: RunInput, sources: RunSources): void | Promise<void>;
 }) {
-  const [step, setStep] = useState(0);
-  const [dir, setDir] = useState(1);
   const [mode, setMode] = useState<ReviewMode>(defaultMode);
   const draft = useTopicDraft("run");
   const [sources, setSources] = useRunSources();
   const [starting, setStarting] = useState(false);
   const start = async () => {
+    if (starting) return;
     const input = draft.input();
     if (!input) return;
     setStarting(true);
@@ -643,17 +800,12 @@ export function StartRunDialog({
       setStarting(false);
     }
   };
-  const move = (to: number) => {
-    setDir(to > step ? 1 : -1);
-    setStep(to);
-  };
   return (
     <Dialog
       open={open}
       onOpenChange={(next) => {
         onOpenChange(next);
         if (next) {
-          setStep(0);
           setMode(defaultMode);
           setSources({});
           draft.reset();
@@ -664,173 +816,23 @@ export function StartRunDialog({
         <DialogHeader className="gap-1 px-5.5 pt-5">
           <DialogTitle className="text-base">Start a research run</DialogTitle>
           <DialogDescription>
-            {STEPS.length > 1
-              ? `${STEPS.length === 3 ? "Three" : "Two"} choices. After that the agents work on their own and only stop where you tell them to.`
-              : "Type a topic. The agents take it from there, from the goal to the hypotheses, and stop once so you can check the reading list."}
+            Type one question. Popper works out the rest and stops only where you need to check its work.
           </DialogDescription>
-          <ol className={cn("mt-4 flex border-b", STEPS.length === 1 && "hidden")}>
-            {STEPS.map((label, i) => (
-              <li
-                key={label}
-                className={cn(
-                  "relative flex flex-1 items-center gap-2 pb-3 text-[13px]",
-                  i === step ? "font-medium text-foreground" : "text-muted-foreground",
-                  i > step && "max-sm:[&>span:last-child]:hidden",
-                )}
-              >
-                <span
-                  className={cn(
-                    "grid size-5 place-items-center rounded-full border font-mono font-semibold text-[11px] transition-colors",
-                    i < step && "border-foreground bg-foreground text-background",
-                    i === step && "border-foreground",
-                  )}
-                >
-                  {i < step ? <Check className="size-3" strokeWidth={3} /> : i + 1}
-                </span>
-                <span>{label}</span>
-                <motion.span
-                  className="absolute inset-x-0 -bottom-px h-0.5 origin-left bg-foreground"
-                  initial={false}
-                  animate={{ scaleX: i <= step ? 1 : 0 }}
-                  transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
-                />
-              </li>
-            ))}
-          </ol>
         </DialogHeader>
-        <div className="min-h-[340px] overflow-y-auto overflow-x-hidden px-5.5 py-5">
-          <AnimatePresence mode="wait" initial={false} custom={dir}>
-            <motion.div
-              key={step}
-              custom={dir}
-              initial={{ opacity: 0, x: dir * 18 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: dir * -18 }}
-              transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
-              className="flex flex-col gap-4.5"
-            >
-              {step === 0 && (
-                <>
-                  <LlmKeyNotice />
-                  <TopicInput draft={draft} autoFocus />
-                  <IntentInput draft={draft} />
-                  <FieldsInput draft={draft} />
-                  <SourcesInput value={sources} onChange={setSources} />
-                  <CaseDetailsInput draft={draft} />
-                  <div className="flex flex-col gap-2 rounded-xl bg-muted/60 px-4 py-3.5">
-                    <span className="flex items-center gap-1.5 font-medium text-sm">
-                      <Sparkles className="size-3.5 text-muted-foreground" />
-                      What Popper writes from it, before any search
-                    </span>
-                    <ol className="flex flex-col gap-1">
-                      {DERIVED.map(([what, how], i) => (
-                        <li key={what} className="grid grid-cols-[18px_1fr] gap-2 text-sm">
-                          <span className="font-mono text-muted-foreground text-xs leading-5">{i + 1}</span>
-                          <span>
-                            <b className="font-medium">{what}</b> <span className="text-muted-foreground">{how}</span>
-                          </span>
-                        </li>
-                      ))}
-                    </ol>
-                  </div>
-                </>
-              )}
-              {STEPS[step] === "Data" && (
-                <>
-                  <Field>
-                    <FieldLabel htmlFor="mock-dataset">Dataset</FieldLabel>
-                    <Select value="dataset" disabled>
-                      <SelectTrigger id="mock-dataset" className="w-full">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectGroup>
-                          <SelectItem value="dataset">{DATASET.name} · 8 columns</SelectItem>
-                        </SelectGroup>
-                      </SelectContent>
-                    </Select>
-                  </Field>
-                  <Field>
-                    <FieldLabel htmlFor="mock-version">Dataset version</FieldLabel>
-                    <Select value="v1" disabled>
-                      <SelectTrigger id="mock-version" className="w-full">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectGroup>
-                          <SelectItem value="v1">v1 · as uploaded · 1,240 rows</SelectItem>
-                        </SelectGroup>
-                      </SelectContent>
-                    </Select>
-                  </Field>
-                  <div className="grid grid-cols-[auto_1fr] gap-2.5 rounded-xl border px-3.5 py-3 text-sm">
-                    <Info className="mt-0.5 size-4 text-muted-foreground" />
-                    <p>
-                      <b className="font-semibold">The Steward checks the data first.</b> It fixes problems in a copy
-                      and saves that as v2. v1 stays exactly as uploaded, so you can always compare.
-                    </p>
-                  </div>
-                </>
-              )}
-              {STEPS[step] === "Your involvement" && (
-                <>
-                  <Field>
-                    <FieldLabel>How often should Popper stop and ask you?</FieldLabel>
-                    <RadioGroup
-                      value={mode}
-                      onValueChange={(v) => setMode(v as ReviewMode)}
-                      className="grid gap-2 sm:grid-cols-2"
-                    >
-                      {RUN_MODES.map((key) => (
-                        <label
-                          key={key}
-                          htmlFor={`mode-${key}`}
-                          className={cn(
-                            "grid cursor-pointer grid-cols-[auto_1fr] gap-x-2.5 gap-y-0.5 rounded-xl border px-3.5 py-3 transition-[background-color,box-shadow,border-color] hover:bg-muted/60",
-                            mode === key && "border-foreground ring-1 ring-foreground",
-                          )}
-                        >
-                          <RadioGroupItem id={`mode-${key}`} value={key} className="row-span-2 mt-0.5" />
-                          <span className="flex items-center gap-2 font-semibold text-sm">
-                            {MODES[key].label}
-                            {key === "light" && (
-                              <span className="rounded-full bg-muted px-1.5 py-px font-medium text-[11px] text-muted-foreground">
-                                Recommended
-                              </span>
-                            )}
-                            <span className="ml-auto font-mono font-normal text-[11px] text-muted-foreground">
-                              {stopCount(key) ? `${stopCount(key)} stops+` : "0 stops"}
-                            </span>
-                          </span>
-                          <span className="text-muted-foreground text-xs leading-snug">{MODES[key].line}</span>
-                        </label>
-                      ))}
-                    </RadioGroup>
-                  </Field>
-                  <StopsPreview mode={mode} />
-                </>
-              )}
-            </motion.div>
-          </AnimatePresence>
+        <div className="flex flex-col gap-4.5 overflow-y-auto overflow-x-hidden px-5.5 py-5">
+          <LlmKeyNotice />
+          <TopicInput draft={draft} autoFocus onSubmit={start} />
+          <RunOptions draft={draft} sources={sources} onSourcesChange={setSources} mode={mode} onModeChange={setMode} />
         </div>
         <DialogFooter className="m-0 flex-row items-center gap-2.5 border-t bg-muted/40 px-5.5 py-3.5 sm:justify-between">
-          <Button variant="outline" onClick={() => (step === 0 ? onOpenChange(false) : move(step - 1))}>
-            {step === 0 ? "Cancel" : "Back"}
+          <Button variant="outline" onClick={() => onOpenChange(false)}>
+            Cancel
           </Button>
-          <span className="ml-auto text-muted-foreground text-xs max-sm:hidden">
-            {STEPS.length > 1 && `Step ${step + 1} of ${STEPS.length}`}
-          </span>
-          {step < STEPS.length - 1 ? (
-            <Button onClick={() => (step > 0 || draft.check()) && move(step + 1)}>
-              Next: {STEPS[step + 1]}
-              <ArrowRight />
-            </Button>
-          ) : (
-            <Button onClick={start} disabled={starting}>
-              <Play />
-              {starting ? "Starting…" : "Start research run"}
-            </Button>
-          )}
+          <span className="ml-auto text-muted-foreground text-xs max-sm:hidden">Ctrl + Enter to start</span>
+          <Button onClick={start} disabled={starting}>
+            <Play />
+            {starting ? "Starting…" : "Start research run"}
+          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
