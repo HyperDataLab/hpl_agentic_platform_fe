@@ -82,7 +82,7 @@ function VoiceSettings({ speakers }: { speakers: string[] }) {
 
 /**
  * "Nghe giải thích": a Vietnamese spoken explanation of one finished step, written from the step's own papers,
- * scores and agent messages. Nothing is written or spoken until the person presses the button; a script or audio
+ * scores and agent messages. Nothing is written or spoken until the person presses the button, and each line is made only when it is played; a script or audio
  * made before is reused from the worker's cache.
  */
 export function NarrationPanel({ state, stageKey }: { state: RunState; stageKey: string }) {
@@ -145,8 +145,6 @@ export function NarrationPanel({ state, stageKey }: { state: RunState; stageKey:
     setLoadingAudio(true);
     try {
       const url = await clip(made, index);
-      // Ready the next line while this one plays, so lines follow without a gap.
-      if (index + 1 < made.segments.length) clip(made, index + 1).catch(() => undefined);
       const player = audio.current ?? new Audio();
       audio.current = player;
       player.src = url;
@@ -155,6 +153,11 @@ export function NarrationPanel({ state, stageKey }: { state: RunState; stageKey:
       await player.play();
     } catch (error) {
       if (error instanceof DOMException && error.name === "AbortError") return;
+      if (error instanceof DOMException && error.name === "NotAllowedError") {
+        setCurrent(null);
+        toast.info("The browser blocked autoplay. Click a speaker name to play from that line.");
+        return;
+      }
       setCurrent(null);
       if (error instanceof NarrationError && error.code === "tts_not_configured") toast.warning(error.message);
       else showError(error, "Could not play the explanation.");
