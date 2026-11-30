@@ -12,8 +12,16 @@ import { perform } from "../../workspace-ui";
 import { DraftView } from "./draft-view";
 import { IssuesView } from "./issues-view";
 import { QualityView } from "./quality-view";
-import { ModelNote, Tag, WriterTrack } from "./writer-bits";
-import { canCancel, canResume, formatTokens, KIND_LABEL, REVIEW_STATUS_TONE, trackStages } from "./writer-helpers";
+import { ModelNote, StateNote, Tag, WriterTrack } from "./writer-bits";
+import {
+  canCancel,
+  canResume,
+  formatTokens,
+  kindLabel,
+  reviewStatusTone,
+  trackStages,
+  withKeys,
+} from "./writer-helpers";
 import { WritingStatusTag } from "./writing-list";
 
 function Sections({ writing }: { writing: Detail }) {
@@ -22,7 +30,7 @@ function Sections({ writing }: { writing: Detail }) {
       {writing.review > 0 && <ModelNote />}
       <ul className="flex flex-col gap-2">
         {writing.sections.map((s) => {
-          const tone = REVIEW_STATUS_TONE[s.review_status];
+          const tone = reviewStatusTone(s.review_status);
           return (
             <li key={s.key} className="flex flex-col gap-1.5 rounded-xl border bg-card p-3 text-sm">
               <div className="flex flex-wrap items-center gap-2">
@@ -37,8 +45,8 @@ function Sections({ writing }: { writing: Detail }) {
               )}
               {s.warnings.length > 0 && (
                 <ul className="list-disc pl-4 text-muted-foreground text-xs">
-                  {s.warnings.map((w) => (
-                    <li key={w}>{w}</li>
+                  {withKeys(s.warnings, (w) => w).map(({ key, item }) => (
+                    <li key={key}>{item}</li>
                   ))}
                 </ul>
               )}
@@ -63,10 +71,16 @@ export function WritingDetail({
   writingId: string;
   onBack(): void;
 }) {
-  const { data: writing } = useWriting(projectId, writingId);
+  const { data: writing, error, refetch } = useWriting(projectId, writingId);
   const resume = useResumeWriting(projectId, writingId);
   const cancel = useCancelWriting(projectId, writingId);
-  if (!writing) return <p className="text-muted-foreground text-sm">Loading writing…</p>;
+  if (!writing && error)
+    return (
+      <StateNote onRetry={() => void refetch()} onBack={onBack}>
+        This writing could not be loaded.
+      </StateNote>
+    );
+  if (!writing) return <StateNote onBack={onBack}>Loading writing…</StateNote>;
   const completed = writing.status === "completed";
 
   return (
@@ -90,7 +104,7 @@ export function WritingDetail({
           {canCancel(writing) && (
             <ConfirmDialog
               title="Cancel this writing?"
-              description="The stage running now stops. What was written stays, and you can resume later."
+              description="Cancelling is final: the writing cannot be resumed. The stage running now stops and what was written so far stays. To pause instead, leave it as it is."
               confirmLabel="Cancel writing"
               destructive
               disabled={cancel.isPending}
@@ -108,16 +122,22 @@ export function WritingDetail({
 
       <div className="flex flex-col gap-1">
         <div className="flex flex-wrap items-center gap-2">
-          <h2 className="min-w-0 font-heading font-semibold text-lg">{writing.title || KIND_LABEL[writing.kind]}</h2>
+          <h2 className="min-w-0 font-heading font-semibold text-lg">{writing.title || kindLabel(writing.kind)}</h2>
           <WritingStatusTag status={writing.status} />
         </div>
         <p className="text-muted-foreground text-xs">
-          {KIND_LABEL[writing.kind]} · {writing.language.toUpperCase()} · {writing.model} ·{" "}
+          {kindLabel(writing.kind)} · {writing.language.toUpperCase()} · {writing.model} ·{" "}
           {formatTokens(writing.input_tokens)} in / {formatTokens(writing.output_tokens)} out tokens
         </p>
       </div>
 
       <WriterTrack items={trackStages(writing)} />
+
+      {error && (
+        <p role="status" className="text-muted-foreground text-xs">
+          Could not refresh this writing. Trying again shortly.
+        </p>
+      )}
 
       {Boolean(writing.message ?? writing.error_code) && (
         <p
@@ -149,7 +169,7 @@ export function WritingDetail({
           </TabsContent>
         )}
         <TabsContent value="quality" className="pt-3">
-          <QualityView projectId={projectId} writingId={writingId} enabled={completed} />
+          <QualityView projectId={projectId} writingId={writingId} enabled={completed} sections={writing.sections} />
         </TabsContent>
         <TabsContent value="draft" className="pt-3">
           <DraftView projectId={projectId} writingId={writingId} ready={completed} />

@@ -1,5 +1,7 @@
 import { cn } from "cn";
-import { Check, Loader2, Minus, Pause, X } from "lucide-react";
+import { ArrowLeft, Ban, Check, Loader2, Minus, Pause, X } from "lucide-react";
+
+import { Button } from "@/components/ui/button";
 
 import { TONE_CLASS, type Tone, type TrackItem } from "./writer-helpers";
 
@@ -28,6 +30,7 @@ const ICON: Record<TrackItem["state"], React.ReactNode> = {
   active: <Loader2 className="size-3 animate-spin" aria-hidden="true" />,
   paused: <Pause className="size-3" aria-hidden="true" />,
   failed: <X className="size-3" aria-hidden="true" />,
+  cancelled: <Ban className="size-3" aria-hidden="true" />,
   pending: null,
   skipped: <Minus className="size-3" aria-hidden="true" />,
 };
@@ -37,9 +40,42 @@ const DOT: Record<TrackItem["state"], string> = {
   active: "bg-sky-500 text-white",
   paused: "bg-amber-500 text-white",
   failed: "bg-destructive text-white",
+  cancelled: "bg-muted text-muted-foreground",
   pending: "bg-muted text-muted-foreground",
   skipped: "bg-muted text-muted-foreground",
 };
+
+/** A message in place of a view: loading, failed with a retry, or a plain note. */
+export function StateNote({
+  children,
+  onRetry,
+  onBack,
+}: {
+  children: React.ReactNode;
+  onRetry?: () => void;
+  onBack?: () => void;
+}) {
+  return (
+    <div className="flex flex-col items-start gap-2">
+      <p className="text-muted-foreground text-sm">{children}</p>
+      {(onRetry ?? onBack) && (
+        <div className="flex gap-2">
+          {onBack && (
+            <Button variant="ghost" size="sm" onClick={onBack}>
+              <ArrowLeft />
+              All writings
+            </Button>
+          )}
+          {onRetry && (
+            <Button variant="outline" size="sm" onClick={onRetry}>
+              Retry
+            </Button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
 
 /** The writing's stages in a row; skipped ones are struck through. */
 export function WriterTrack({ items }: { items: TrackItem[] }) {
@@ -68,6 +104,7 @@ export function WriterTrack({ items }: { items: TrackItem[] }) {
             </span>
             <span className="truncate">{item.label}</span>
             {item.state === "skipped" && <span className="sr-only">skipped</span>}
+            {item.state === "cancelled" && <span className="sr-only">cancelled</span>}
           </span>
         </li>
       ))}

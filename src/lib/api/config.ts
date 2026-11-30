@@ -23,7 +23,16 @@ export function getWritingBankUrl() {
   );
 }
 
-/** The research-writer Worker, which turns a completed run into a cited draft. Public, baked in at build. */
-export function getWriterUrl() {
-  return (process.env.NEXT_PUBLIC_WRITER_WORKER_URL || "http://localhost:8788").replace(/\/+$/, "");
+/**
+ * The research-writer Worker, which turns a completed run into a cited draft. Public, baked in at build.
+ * A production build without NEXT_PUBLIC_WRITER_WORKER_URL has no writer (null) instead of calling localhost.
+ */
+export function getWriterUrl(): string | null {
+  const url = process.env.NEXT_PUBLIC_WRITER_WORKER_URL;
+  if (url) return url.replace(/\/+$/, "");
+  return process.env.NODE_ENV === "production" ? null : "http://localhost:8788";
+}
+
+export function writerConfigured(): boolean {
+  return getWriterUrl() !== null;
 }

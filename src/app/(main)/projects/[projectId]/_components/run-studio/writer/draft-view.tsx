@@ -12,8 +12,9 @@ import { writingKeys } from "@/lib/api/query-keys";
 import { downloadWritingFile, writingFile } from "@/lib/api/services/fetch-writings";
 import type { WritingFile } from "@/lib/api/services/writer-types";
 
+import { saveProjectFile } from "../../project-file-download";
 import { perform } from "../../workspace-ui";
-import { ModelNote } from "./writer-bits";
+import { ModelNote, StateNote } from "./writer-bits";
 import { DOWNLOADS } from "./writer-helpers";
 
 const ArtifactMarkdown = dynamic(() => import("../../artifact-markdown"), {
@@ -24,16 +25,14 @@ function DownloadButton({ projectId, writingId, name }: { projectId: string; wri
   const [busy, setBusy] = useState(false);
   const save = async () => {
     setBusy(true);
-    await perform(async () => {
-      const { blob, filename } = await downloadWritingFile(projectId, writingId, name);
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = filename;
-      link.click();
-      URL.revokeObjectURL(url);
-    });
-    setBusy(false);
+    try {
+      await perform(async () => {
+        const { blob, filename } = await downloadWritingFile(projectId, writingId, name);
+        saveProjectFile({ blob, filename, contentType: blob.type }, name);
+      });
+    } finally {
+      setBusy(false);
+    }
   };
   return (
     <Button variant="outline" size="xs" disabled={busy} onClick={() => void save()}>
@@ -46,7 +45,7 @@ function DownloadButton({ projectId, writingId, name }: { projectId: string; wri
 /** draft.md rendered, and the writing's output files to download. */
 export function DraftView({ projectId, writingId, ready }: { projectId: string; writingId: string; ready: boolean }) {
   const draft = useApiQuery(
-    [...writingKeys.detail(projectId, writingId), "draft.md"],
+    writingKeys.draft(projectId, writingId),
     async (signal) => (await writingFile(projectId, writingId, "draft.md", signal)) as string,
     { enabled: ready },
   );
@@ -63,7 +62,10 @@ export function DraftView({ projectId, writingId, ready }: { projectId: string; 
         </div>
       )}
       {!ready && <p className="text-muted-foreground text-sm">The draft is ready once the writing completes.</p>}
-      {ready && draft.isPending && <p className="text-muted-foreground text-sm">Loading draft…</p>}
+      {ready && draft.error && !draft.data && (
+        <StateNote onRetry={() => void draft.refetch()}>The draft could not be loaded.</StateNote>
+      )}
+      {ready && draft.isPending && !draft.error && <p className="text-muted-foreground text-sm">Loading draft…</p>}
       {draft.data !== undefined && <ArtifactMarkdown source={draft.data} truncated={false} />}
     </div>
   );

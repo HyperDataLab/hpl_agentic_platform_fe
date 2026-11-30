@@ -47,7 +47,8 @@ export interface Writing {
   updated_at: string;
 }
 
-export type SectionReviewStatus = "pending" | "reviewed" | "revised" | "kept";
+export const REVIEW_STATUSES = ["pending", "reviewed", "revised", "kept"] as const;
+export type SectionReviewStatus = (typeof REVIEW_STATUSES)[number];
 
 export interface WritingSection {
   key: string;
@@ -55,6 +56,7 @@ export interface WritingSection {
   /** pending | drafted */
   status: string;
   attempts: number;
+  /** Figures the audit found in no evidence card, one message each. */
   warnings: string[];
   review_status: SectionReviewStatus;
   /** Set when the reviewer gave no valid answer for the section ("review failed: …"). */
@@ -75,9 +77,12 @@ export interface WritingEvent {
   payload: Record<string, unknown>;
 }
 
-export type IssueSeverity = "major" | "minor";
-export type IssueCategory = "argument" | "evidence" | "clarity" | "structure" | "scope" | "omission";
-export type IssueStatus = "open" | "addressed" | "declined" | "unresolved";
+export const ISSUE_SEVERITIES = ["major", "minor"] as const;
+export type IssueSeverity = (typeof ISSUE_SEVERITIES)[number];
+export const ISSUE_CATEGORIES = ["argument", "evidence", "clarity", "structure", "scope", "omission"] as const;
+export type IssueCategory = (typeof ISSUE_CATEGORIES)[number];
+export const ISSUE_STATUSES = ["open", "addressed", "declined", "unresolved"] as const;
+export type IssueStatus = (typeof ISSUE_STATUSES)[number];
 
 /** A model reviewer's issue on one section; the quote is exact text of the section ('' for an omission). */
 export interface ReviewIssue {
@@ -92,7 +97,14 @@ export interface ReviewIssue {
   response: string | null;
 }
 
-export type QualityCheck = "abbreviation" | "claim_strength" | "sentence_length" | "consistency" | "readability";
+export const QUALITY_CHECKS = [
+  "abbreviation",
+  "claim_strength",
+  "sentence_length",
+  "consistency",
+  "readability",
+] as const;
+export type QualityCheck = (typeof QUALITY_CHECKS)[number];
 
 export interface QualityFinding {
   check: QualityCheck;

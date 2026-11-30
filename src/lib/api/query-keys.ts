@@ -75,4 +75,6 @@ export const writingKeys = {
     ["projects", "detail", projectId, "writings", writingId, "issues"] as const,
   quality: (projectId: string, writingId: string) =>
     ["projects", "detail", projectId, "writings", writingId, "quality"] as const,
+  draft: (projectId: string, writingId: string) =>
+    ["projects", "detail", projectId, "writings", writingId, "draft.md"] as const,
 };

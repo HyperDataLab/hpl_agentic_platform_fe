@@ -18,6 +18,7 @@ import {
   writingEvents,
   writingFile,
   writingIssues,
+  writingQuality,
 } from "./fetch-writings";
 
 const writing = {
@@ -61,6 +62,12 @@ describe("writer requests", () => {
     expect(fetchMock.mock.calls[0][0]).toBe("https://writer.test/v1/projects/p%201/writings?limit=10");
     expect(new Headers(fetchMock.mock.calls[0][1]?.headers).get("authorization")).toBe("Bearer t");
     expect(list[0]).toMatchObject({ writing_id: "w1", extra: "kept" });
+  });
+
+  it("asks the Worker for one run's writings instead of filtering after the limit", async () => {
+    const fetchMock = reply(200, { writings: [] });
+    await listWritings("p", 50, undefined, "run 1");
+    expect(fetchMock.mock.calls[0][0]).toBe("https://writer.test/v1/projects/p/writings?limit=50&run_id=run+1");
   });
 
   it("omits the limit when none is given", async () => {
@@ -148,7 +155,90 @@ describe("writer files", () => {
   });
 });
 
+describe("enum safety", () => {
+  it("falls back to neutral values for enums it does not know", async () => {
+    reply(200, {
+      ...writing,
+      status: "archived",
+      stage: "PUBLISH",
+      kind: "white_paper",
+      language: "fr",
+      sections: [{ key: "a", title: "A", status: "drafted", review_status: "escalated" }],
+    });
+    const detail = await getWriting("p", "w1");
+    expect(detail).toMatchObject({ status: "failed", stage: "SNAPSHOT", kind: "research_proposal", language: "en" });
+    expect(detail.sections[0]?.review_status).toBe("pending");
+    expect(detail.sections[0]?.review_note).toBeNull();
+  });
+
+  it("falls back for issue enums", async () => {
+    reply(200, {
+      issues: [{ section_key: "s", issue_id: "i", severity: "blocker", category: "tone", issue: "x", status: "stale" }],
+    });
+    const { issues } = await writingIssues("p", "w1");
+    expect(issues[0]).toMatchObject({ severity: "minor", category: "clarity", status: "open" });
+  });
+
+  it("keeps known values", async () => {
+    reply(200, { ...writing, status: "cancelled", stage: "REVIEW" });
+    expect(await getWriting("p", "w1")).toMatchObject({ status: "cancelled", stage: "REVIEW" });
+  });
+});
+
+describe("quality.json", () => {
+  it("validates the report and fills what is missing", async () => {
+    reply(200, {
+      assessment: "automatic checks, candidates for review",
+      language: "en",
+      sections: [
+        {
+          key: "intro",
+          words: 10,
+          sentences: 1,
+          mean_sentence_words: 10,
+          flesch_reading_ease: null,
+          boosters: 0,
+          hedges: 1,
+          findings: [{ check: "spelling", severity: "alarm", message: "m", quote: "q", start: 0, end: 1 }],
+        },
+        { key: "bare" },
+      ],
+      counts: { abbreviation: 1 },
+    });
+    const report = await writingQuality("p", "w1");
+    expect(report?.sections[0]?.findings[0]).toMatchObject({ check: "consistency", severity: "info" });
+    expect(report?.sections[1]).toMatchObject({ words: 0, findings: [], flesch_reading_ease: null });
+  });
+
+  it("accepts a null report", async () => {
+    reply(200, "null");
+    expect(await writingQuality("p", "w1")).toBeNull();
+  });
+
+  it("rejects a report of the wrong shape", async () => {
+    reply(200, { sections: "nope" });
+    await expect(writingQuality("p", "w1")).rejects.toMatchObject({ code: "BAD_RESPONSE" });
+  });
+});
+
 describe("writer errors", () => {
+  it("does not call anything when the writer is not configured", async () => {
+    vi.stubEnv("NEXT_PUBLIC_WRITER_WORKER_URL", "");
+    vi.stubEnv("NODE_ENV", "production");
+    const fetchMock = reply(200, { writings: [] });
+    await expect(listWritings("p")).rejects.toMatchObject({ code: "WRITER_NOT_CONFIGURED" });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("never gives an empty message", async () => {
+    reply(500, { error: "", message: "  " });
+    await expect(listWritings("p")).rejects.toMatchObject({
+      message: "The writer encountered an error. Please try again.",
+    });
+    reply(502, "");
+    await expect(listWritings("p")).rejects.toMatchObject({ message: expect.stringMatching(/\S/) });
+  });
+
   it("maps {error, message} to an ApiError", async () => {
     reply(409, { error: "run_not_completed", message: "The run is still running." });
     const error = await createWriting("p", { run_id: "r", llm: { base_url: "b", api_key: "k", model: "m" } }).catch(

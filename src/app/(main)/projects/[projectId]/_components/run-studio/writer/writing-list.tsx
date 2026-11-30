@@ -5,8 +5,8 @@ import { ChevronRight, FileText } from "lucide-react";
 import { useWritings } from "@/hooks/use-writings";
 import type { Writing } from "@/lib/api/services/writer-types";
 
-import { Tag } from "./writer-bits";
-import { formatTokens, KIND_LABEL, WRITING_STATUS_TONE } from "./writer-helpers";
+import { StateNote, Tag } from "./writer-bits";
+import { formatTokens, kindLabel, statusTone } from "./writer-helpers";
 
 const when = (iso: string) => {
   const t = Date.parse(iso);
@@ -14,7 +14,7 @@ const when = (iso: string) => {
 };
 
 export function WritingStatusTag({ status }: { status: Writing["status"] }) {
-  const t = WRITING_STATUS_TONE[status];
+  const t = statusTone(status);
   return <Tag tone={t.tone}>{t.label}</Tag>;
 }
 
@@ -28,8 +28,9 @@ export function WritingList({
   runId: string;
   onOpen(writingId: string): void;
 }) {
-  const { data, isPending } = useWritings(projectId, runId);
+  const { data, isPending, error, refetch } = useWritings(projectId, runId);
   const writings = [...(data ?? [])].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+  if (error && !data) return <StateNote onRetry={() => void refetch()}>The writings could not be loaded.</StateNote>;
   if (isPending) return <p className="text-muted-foreground text-sm">Loading writings…</p>;
   if (writings.length === 0)
     return <p className="text-muted-foreground text-sm">No writing from this run yet. Start one above.</p>;
@@ -44,9 +45,9 @@ export function WritingList({
           >
             <FileText className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
             <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <span className="truncate font-medium text-sm">{w.title || KIND_LABEL[w.kind]}</span>
+              <span className="truncate font-medium text-sm">{w.title || kindLabel(w.kind)}</span>
               <span className="truncate text-muted-foreground text-xs">
-                {KIND_LABEL[w.kind]} · {w.language.toUpperCase()} · {w.review ? "with review" : "no review"} ·{" "}
+                {kindLabel(w.kind)} · {w.language.toUpperCase()} · {w.review ? "with review" : "no review"} ·{" "}
                 {formatTokens(w.input_tokens + w.output_tokens)} tokens · {when(w.created_at)}
               </span>
             </span>

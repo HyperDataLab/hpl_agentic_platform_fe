@@ -6,14 +6,16 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { useWritingIssues } from "@/hooks/use-writings";
 import type { IssueSeverity, IssueStatus, WritingSection } from "@/lib/api/services/writer-types";
 
-import { ModelNote, Tag } from "./writer-bits";
+import { ModelNote, StateNote, Tag } from "./writer-bits";
 import {
   filterIssues,
   groupIssues,
   ISSUE_STATUS_TONE,
   type IssueFilter,
+  issueStatusTone,
   NO_FILTER,
   SEVERITY_TONE,
+  severityTone,
 } from "./writer-helpers";
 
 /** The model reviewer's issues, by section, each anchored to an exact quote. */
@@ -26,12 +28,13 @@ export function IssuesView({
   writingId: string;
   sections: WritingSection[];
 }) {
-  const { data, isPending } = useWritingIssues(projectId, writingId);
+  const { data, isPending, error, refetch } = useWritingIssues(projectId, writingId);
   const [filter, setFilter] = useState<IssueFilter>(NO_FILTER);
   const issues = data?.issues ?? [];
   const groups = groupIssues(issues, sections, filter);
   const shown = filterIssues(issues, filter).length;
 
+  if (error && !data) return <StateNote onRetry={() => void refetch()}>The issues could not be loaded.</StateNote>;
   if (isPending) return <p className="text-muted-foreground text-sm">Loading issues…</p>;
   if (issues.length === 0)
     return <p className="text-muted-foreground text-sm">The reviewer raised no issues, or the review did not run.</p>;
@@ -84,12 +87,12 @@ export function IssuesView({
             {group.issues.map((issue) => (
               <li key={issue.issue_id} className="flex flex-col gap-2 rounded-xl border bg-card p-3 text-sm">
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <Tag tone={SEVERITY_TONE[issue.severity].tone}>{SEVERITY_TONE[issue.severity].label}</Tag>
+                  <Tag tone={severityTone(issue.severity).tone}>{severityTone(issue.severity).label}</Tag>
                   <Tag tone="neutral" className="capitalize">
                     {issue.category}
                   </Tag>
-                  <Tag tone={ISSUE_STATUS_TONE[issue.status].tone} className="ml-auto">
-                    {ISSUE_STATUS_TONE[issue.status].label}
+                  <Tag tone={issueStatusTone(issue.status).tone} className="ml-auto">
+                    {issueStatusTone(issue.status).label}
                   </Tag>
                 </div>
                 {issue.quote ? (

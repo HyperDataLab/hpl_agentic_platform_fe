@@ -97,11 +97,11 @@ Keep a component inside its route until it is reused by another feature. Do not 
 
 ## Talking to the backend
 
-- The app is a static export (`output: "export"`, built to `out/`) served by Firebase Hosting. There is no Next.js server: no server actions, route handlers, `cookies()`, `headers()` or `searchParams` in server components. Headers, the CSP and redirects live in `firebase.json`.
+- The app is a static export (`output: "export"`, built to `out/`) served by Firebase Hosting. There is no Next.js server: no server actions, route handlers, `cookies()`, `headers()` or `searchParams` in server components. Headers, the CSP and redirects live in `firebase.json` (each Worker URL the app calls needs a `connect-src` entry).
 - Pages that need an account render inside `AuthGate` (`src/components/auth/auth-gate.tsx`); Firebase Auth (Google, verified `@hyperdatalab.org` only) fills the Redux session (`use-auth-sync-across-tabs.ts`).
 - `projects/[projectId]/…` is exported once as `_` (`generateStaticParams`), and `firebase.json` rewrites every `/projects/<id>/…` to it. Read the real ids with `useProjectId()` / `useProjectSection()` / `useDatasetId()` from `src/hooks/use-project-id.ts`, never from `params`. A new dynamic route needs both a `_` param and a rewrite.
 - Projects, their members and the run list are kept by the i2h-worker in Cloudflare D1 (`src/lib/api/services/worker-store.ts`; schema in the engine repo's `worker/migrations`). Firebase only signs people in and hosts the app. Runs are started, controlled and streamed by the i2h-worker at `NEXT_PUBLIC_I2H_WORKER_URL` (`getApiBaseUrl()`); `apiService` and `authorizedFetch` send the Firebase ID token as `Authorization: Bearer`. The run stream is read with `fetch` and `src/lib/realtime/sse.ts`, since `EventSource` can't send that header.
-- The 9router key is typed in Settings and kept in localStorage only (`src/lib/llm/settings.ts`). It goes to the worker with a start or resume and nowhere else: never log it, bundle it or put it in a `NEXT_PUBLIC_*` variable.
+- The 9router key is typed in Settings and kept in localStorage only (`src/lib/llm/settings.ts`). It goes to the i2h-worker with a run start or resume, and to the writer Worker (`NEXT_PUBLIC_WRITER_WORKER_URL`, `src/lib/api/services/fetch-writings.ts`) with a writing start or resume, and nowhere else. The writer Worker keeps it in memory only. Components hold only the model name and whether a key exists, never the key itself: never log it, bundle it or put it in a `NEXT_PUBLIC_*` variable.
 
 ## Toasts
 

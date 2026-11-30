@@ -13,7 +13,7 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Switch } from "@/components/ui/switch";
 import { useCreateWriting } from "@/hooks/use-writings";
 import type { Writing, WritingKind, WritingLanguage } from "@/lib/api/services/writer-types";
-import { getLlmSettings, type LlmSettings } from "@/lib/llm/settings";
+import { getLlmSettings } from "@/lib/llm/settings";
 
 import { perform } from "../../workspace-ui";
 import { KIND_LABEL } from "./writer-helpers";
@@ -40,10 +40,30 @@ export function StartWritingForm({
   const [language, setLanguage] = useState<WritingLanguage>("en");
   const [title, setTitle] = useState("");
   const [review, setReview] = useState(true);
-  // The settings live in this browser only, so they are read after the first render.
-  const [llm, setLlm] = useState<LlmSettings | null>(null);
-  useEffect(() => setLlm(getLlmSettings()), []);
-  const ready = Boolean(llm?.key);
+  // The settings live in this browser only, so they are read after the first render and again whenever the user
+  // comes back to this tab (they may have just added a key in Settings). Only the model name and whether a key
+  // exists are kept: the key itself is read when the request is made and never held by this component.
+  const [llm, setLlm] = useState<{ model: string; hasKey: boolean } | null>(null);
+  useEffect(() => {
+    const read = () => {
+      const settings = getLlmSettings();
+      setLlm((current) =>
+        current?.model === settings.model && current.hasKey === Boolean(settings.key)
+          ? current
+          : { model: settings.model, hasKey: Boolean(settings.key) },
+      );
+    };
+    read();
+    window.addEventListener("focus", read);
+    window.addEventListener("storage", read);
+    document.addEventListener("visibilitychange", read);
+    return () => {
+      window.removeEventListener("focus", read);
+      window.removeEventListener("storage", read);
+      document.removeEventListener("visibilitychange", read);
+    };
+  }, []);
+  const ready = Boolean(llm?.hasKey);
 
   const submit = async () => {
     const created = await perform(
@@ -114,7 +134,7 @@ export function StartWritingForm({
           value={title}
           maxLength={200}
           onChange={(e) => setTitle(e.target.value)}
-          placeholder="Taken from the run when left empty"
+          placeholder="Taken from the outline when left empty"
         />
       </div>
 
