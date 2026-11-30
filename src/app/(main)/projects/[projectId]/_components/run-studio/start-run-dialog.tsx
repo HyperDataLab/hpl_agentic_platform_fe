@@ -610,11 +610,12 @@ export function RunOptions({
   }, [intentInvalid]);
   const kind = INTENTS.find((it) => it.kind === draft.effectiveKind)?.label ?? "";
   const corpora = selectedCorpora(sources).length;
-  const extras = corpora + [sources.lab_kg, sources.sciatlas, sources.fulltext].filter(Boolean).length;
+  const extras = [sources.lab_kg, sources.sciatlas, sources.fulltext && !corpora].filter(Boolean).length;
   const summary = [
     draft.kind ? kind : `${kind} (${FRAMING_LABEL[draft.framing].toLowerCase()})`,
     draft.fields.length ? listed(draft.fields.slice(0, 3)) + (draft.fields.length > 3 ? " …" : "") : null,
     extras ? `OpenAlex + ${extras} more source${extras > 1 ? "s" : ""}` : "OpenAlex",
+    corpora ? `${corpora} PaperLab corpus${corpora > 1 ? "es" : ""} read in full text` : null,
     mode && SHOW_REVIEW_MODE ? `${MODES[mode].label} involvement` : null,
   ].filter(Boolean);
   return (
