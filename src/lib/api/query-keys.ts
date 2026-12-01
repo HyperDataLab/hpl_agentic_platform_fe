@@ -48,6 +48,10 @@ export const projectKeys = {
   frameReview: (id: string, runId: string) => ["projects", "detail", id, "runs", runId, "frame-review"] as const,
   frameReviews: (id: string, runId: string) => ["projects", "detail", id, "runs", runId, "frame-reviews"] as const,
   artifacts: (id: string, runId: string) => ["projects", "detail", id, "runs", runId, "artifacts"] as const,
+  /** Experiment runs of the project, or of one research run. */
+  experiments: (id: string, parent?: string) => ["projects", "detail", id, "experiments", parent] as const,
+  hypotheses: (id: string, runId: string) => ["projects", "detail", id, "runs", runId, "hypotheses"] as const,
+  experimentResult: (id: string, runId: string) => ["projects", "detail", id, "runs", runId, "result"] as const,
   comments: (id: string, runId: string, params?: CommentListParams) =>
     ["projects", "detail", id, "runs", runId, "comments", params] as const,
 };
