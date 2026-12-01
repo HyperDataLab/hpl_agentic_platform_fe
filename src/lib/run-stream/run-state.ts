@@ -11,6 +11,7 @@ import type {
   Decision,
   Estimate,
   EstimateCheck,
+  ExperimentPlan,
   FeasibilityCheck,
   Figure,
   Gap,
@@ -54,6 +55,8 @@ import type {
   TestDesign,
   TopicScores,
   Verdict,
+  VerdictLabel,
+  VerdictScope,
 } from "./contract";
 
 export interface DataContent {
@@ -194,6 +197,9 @@ export interface ExperimentContent {
   planId?: string;
   plan: Hypothesis[];
   design?: TestDesign;
+  /** An experiment run's test plan: shown at its review stop, then locked. */
+  experimentPlan?: ExperimentPlan;
+  planLocked?: boolean;
 }
 
 export interface EvidenceRow {
@@ -201,6 +207,9 @@ export interface EvidenceRow {
   result: RecordedResult;
   verdict?: Verdict;
   reason?: string;
+  /** Experiment runs: the honest label, and what the verdict rests on. */
+  label?: VerdictLabel;
+  scope?: VerdictScope;
   checked?: boolean;
   objection?: string;
 }

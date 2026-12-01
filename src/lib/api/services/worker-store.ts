@@ -31,7 +31,19 @@ export interface WorkerRun {
   created_by?: string;
   created_at?: string;
   updated_at?: string;
+  /** `research` (stage 1, from a topic to hypotheses) or `experiment` (stage 2, one hypothesis tested). Missing on
+   * older rows, which are research runs. */
+  kind?: RunKind;
+  /** An experiment run's research run, and the hypothesis it tests. */
+  parent_run_id?: string | null;
+  hypothesis_id?: string | null;
 }
+
+export type RunKind = "research" | "experiment";
+
+/** A run row's kind: rows from before experiment runs have none and are research runs. */
+export const runKind = (run: { kind?: string | null }): RunKind =>
+  run.kind === "experiment" ? "experiment" : "research";
 
 export interface ProjectFields {
   name?: string;
@@ -60,12 +72,27 @@ export const workerProjects = {
 };
 
 export const workerRuns = {
-  list: async (projectId: string, limit?: number, signal?: AbortSignal) =>
-    (
-      await apiService.get<{ runs: WorkerRun[] }>(`${projectPath(projectId)}/runs`, limit ? { limit } : undefined, {
-        signal,
-      })
-    ).data.runs,
+  /**
+   * The project's runs of one kind, newest first. The kind is asked for and checked again here, since a worker from
+   * before experiment runs ignores the filter.
+   */
+  list: async (
+    projectId: string,
+    limit?: number,
+    signal?: AbortSignal,
+    filter: { kind: RunKind; parent?: string } = { kind: "research" },
+  ) => {
+    const params = {
+      ...(limit ? { limit } : {}),
+      kind: filter.kind,
+      ...(filter.parent ? { parent: filter.parent } : {}),
+    };
+    const { runs } = (await apiService.get<{ runs: WorkerRun[] }>(`${projectPath(projectId)}/runs`, params, { signal }))
+      .data;
+    return runs.filter(
+      (run) => runKind(run) === filter.kind && (!filter.parent || run.parent_run_id === filter.parent),
+    );
+  },
   /** The run's live state and its record. */
   get: async (projectId: string, runId: string, signal?: AbortSignal) =>
     (await apiService.get<WorkerRun>(runPath(projectId, runId), undefined, { signal })).data,

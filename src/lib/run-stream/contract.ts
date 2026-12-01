@@ -43,8 +43,20 @@ export type AgentRole =
 /** How often the run stops for the person who started it. */
 export type ReviewMode = "auto" | "light" | "copilot" | "full";
 
-/** `accept` closes a finished stage with the items the person takes forward. */
-export type GateKind = "charter" | "scope" | "screen" | "hypotheses" | "decision" | "report" | "publish" | "accept";
+/**
+ * `accept` closes a finished stage with the items the person takes forward. `plan` is the test plan of an experiment
+ * run (stage 2), approved or rejected before any code runs.
+ */
+export type GateKind =
+  | "charter"
+  | "scope"
+  | "screen"
+  | "hypotheses"
+  | "decision"
+  | "report"
+  | "publish"
+  | "accept"
+  | "plan";
 
 /** The PI's charter: what the run sets out to answer and how it judges success, fixed before any result. */
 export interface Charter {
@@ -70,6 +82,15 @@ export type RunLifecycle = "running" | "paused" | "awaiting_review" | "completed
 export type RoundKind = "first" | "pivot" | "refine" | "revise" | "review";
 
 export type Verdict = "supported" | "not_supported" | "insufficient";
+
+/**
+ * The honest verdict of an experiment run. A simulation written by the same model that wrote the method cannot
+ * "support" a hypothesis: it is consistent or contradicted in simulation, inconclusive, or it failed.
+ */
+export type VerdictLabel = "consistent_in_simulation" | "contradicted_in_simulation" | "inconclusive" | "failed";
+
+/** What a verdict rests on. Only `simulation` exists for now; real data comes later. */
+export type VerdictScope = "simulation";
 
 export type Decision = "proceed" | "refine" | "pivot";
 
@@ -646,6 +667,45 @@ export interface RecordedResult {
   estimate: number | null;
   ci_low: number | null;
   ci_high: number | null;
+  /** Experiment runs: seeds the estimate is computed over, and how many of them paired. */
+  n_seeds?: number;
+  n_paired?: number;
+  /** Experiment runs: `synthetic` for a simulation. */
+  data_origin?: string;
+  /** Experiment runs: `simulation_only` for a simulation. */
+  claim_scope?: string;
+  /** Level of the interval, such as 0.95. */
+  ci_level?: number;
+  baseline_mean?: number | null;
+  treatment_mean?: number | null;
+}
+
+/**
+ * The test plan of an experiment run (`stage-10/plan.json`), locked before any code runs. The prediction and the zone
+ * come from the hypothesis by code, never from the model.
+ */
+export interface ExperimentPlan {
+  plan_hash?: string;
+  hypothesis_id: string;
+  parent_run_id?: string;
+  report_key?: string;
+  metric: string;
+  unit?: string;
+  arms: { baseline: string; treatment: string };
+  estimand?: string;
+  /** Copied from the hypothesis: `> 0`, `< 0` or `≠ 0`. */
+  prediction: string;
+  /** Where a result proves the hypothesis wrong; a null end is open, equal ends are a single value. */
+  zone: [number | null, number | null];
+  /** The hypothesis's own falsification criteria. */
+  falsification_text?: string;
+  setting?: string;
+  seeds: number;
+  per_seed_budget_s?: number;
+  simulable?: boolean;
+  simulable_reason?: string;
+  data_origin?: string;
+  claim_scope?: string;
 }
 
 export interface GateOption {
@@ -681,6 +741,8 @@ export interface Gate {
   advice?: PiAdvice;
   /** What the independent reviewer found, which the person may send back to be fixed (`hypotheses` gates). */
   review?: { findings: ReviewFinding[]; hypotheses: { id: string; label: string }[] };
+  /** The test plan to approve (`plan` gates). */
+  plan?: ExperimentPlan;
 }
 
 /** The PI's advice at a stop: what it would do, how sure it is, and why. */
@@ -950,7 +1012,8 @@ export type RunEvent =
   | EventBase<"map.edge", { edge: MapEdge }>
   | EventBase<"canvas.piece", { piece: CanvasPiece }>
   // experiment: stage 9 onwards
-  | EventBase<"plan.locked", { plan_id: string; hypotheses: Hypothesis[]; design: TestDesign }>
+  /** `plan` is the experiment run's locked test plan; `hypotheses` may then be empty and `design` absent. */
+  | EventBase<"plan.locked", { plan_id: string; hypotheses: Hypothesis[]; design?: TestDesign; plan?: ExperimentPlan }>
   | EventBase<"experiment.hypotheses", { hypotheses: Hypothesis[] }>
   | EventBase<"node.created", { node: SearchNode }>
   | EventBase<"node.code", { node_id: string; lines: CodeLine[] }>
@@ -961,7 +1024,11 @@ export type RunEvent =
   | EventBase<"result.recorded", { result: RecordedResult; best_node_id: string | null }>
   // interpret
   | EventBase<"evidence.row", { hypothesis: Hypothesis; result: RecordedResult }>
-  | EventBase<"verdict.written", { hypothesis_id: string; verdict: Verdict; reason: string }>
+  /** Experiment runs add the honest `label` and its `scope`; with `scope` set, the label is shown, never the verdict. */
+  | EventBase<
+      "verdict.written",
+      { hypothesis_id: string; verdict: Verdict; reason: string; label?: VerdictLabel; scope?: VerdictScope }
+    >
   | EventBase<"verdict.checked", { hypothesis_id: string; objection?: string }>
   | EventBase<
       "decision.recommended",
