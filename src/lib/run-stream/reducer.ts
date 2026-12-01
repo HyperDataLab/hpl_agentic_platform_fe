@@ -116,6 +116,12 @@ export function applyRunEvent(previous: RunState, event: RunEvent): RunState {
           startedAt: event.ts,
         };
         state.currentStageKey = plan.key;
+        const started = state.stages[plan.key].content;
+        if (started.stage === "experiment" && state.pendingHypotheses) {
+          started.hypotheses = state.pendingHypotheses;
+          for (const h of state.pendingHypotheses) started.nodeOrder[h.id] = [];
+          delete state.pendingHypotheses;
+        }
         break;
       }
       case "stage.completed": {
@@ -501,7 +507,11 @@ export function applyRunEvent(previous: RunState, event: RunEvent): RunState {
       }
       case "experiment.hypotheses": {
         const x = content(state, event, "experiment");
-        if (!x) break;
+        // The engine names the hypotheses before it starts the experiment stage.
+        if (!x) {
+          state.pendingHypotheses = event.payload.hypotheses;
+          break;
+        }
         x.hypotheses = event.payload.hypotheses;
         for (const h of event.payload.hypotheses) x.nodeOrder[h.id] ??= [];
         break;
@@ -842,6 +852,8 @@ export function applyRunEvent(previous: RunState, event: RunEvent): RunState {
           break;
         }
         state.gate = null;
+        // The run goes on once the stop is answered, even before the engine says so.
+        if (state.lifecycle === "awaiting_review") state.lifecycle = "running";
         const answerNote = payload.answer?.note ?? payload.note ?? undefined;
         const answerDropped = payload.answer?.dropped ?? payload.dropped ?? [];
         const optionId = payload.answer?.option_id ?? payload.option_id;

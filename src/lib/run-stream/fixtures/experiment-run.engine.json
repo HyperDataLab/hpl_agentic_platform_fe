@@ -1,0 +1,678 @@
+[
+  {
+    "source_seq": 1,
+    "type": "run.started",
+    "stage_key": null,
+    "actor": null,
+    "payload": {
+      "mode": "light",
+      "topic": "Federated learning with stale clients",
+      "domains": []
+    }
+  },
+  {
+    "source_seq": 2,
+    "type": "run.plan",
+    "stage_key": null,
+    "actor": null,
+    "payload": {
+      "stages": [
+        {
+          "key": "experiment",
+          "stage": "experiment",
+          "title": "Run the experiment",
+          "has_gate": true,
+          "gate": "plan",
+          "pipeline": [10, 11]
+        },
+        {
+          "key": "interpret",
+          "stage": "interpret",
+          "title": "Read the result",
+          "has_gate": false,
+          "pipeline": [12]
+        }
+      ]
+    }
+  },
+  {
+    "source_seq": 3,
+    "type": "experiment.hypotheses",
+    "stage_key": "experiment",
+    "actor": null,
+    "payload": {
+      "hypotheses": [
+        {
+          "id": "H1",
+          "statement": "Under matched asynchronous training, staleness-aware aggregation reduces the wall-clock time to a validation target relative to staleness-agnostic aggregation.",
+          "short": "Under matched asynchronous training, staleness-aware aggregation reduces the wa…",
+          "prediction": "< 0",
+          "outcome": "wall-clock time to target",
+          "exposure": "staleness-aware aggregation",
+          "estimand": "difference in mean time to target",
+          "method": "simulation",
+          "report_key": "H1.treatment_minus_baseline",
+          "sub_question": "SQ1",
+          "gap": "G1",
+          "novelty": "new",
+          "rationale": "stale updates hurt",
+          "falsify": {
+            "text": "The hypothesis is wrong if the time difference is not below 0.",
+            "zone": [0.0, null],
+            "unit": "wall-clock time to target"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "source_seq": 4,
+    "type": "stage.started",
+    "stage_key": "experiment",
+    "actor": null,
+    "payload": {
+      "plan": {
+        "key": "experiment",
+        "stage": "experiment",
+        "title": "Run the experiment",
+        "has_gate": true,
+        "gate": "plan",
+        "pipeline": [10, 11],
+        "purpose": "One hypothesis is tested by a small simulation that runs in a sandbox.",
+        "reads": ["Hypothesis"],
+        "cast": ["methodologist", "pi", "code"],
+        "steps": [
+          {
+            "id": "plan",
+            "title": "Plan the test",
+            "actor": "methodologist",
+            "explain": "The hypothesis becomes one paired comparison."
+          },
+          {
+            "id": "plan_gate",
+            "title": "Approve the plan",
+            "actor": "pi",
+            "explain": "You check the plan before any code runs.",
+            "gate": "plan"
+          },
+          {
+            "id": "code",
+            "title": "Write and run the code",
+            "actor": "methodologist",
+            "explain": "The code is written, run in an isolated sandbox and fixed when it fails."
+          }
+        ]
+      }
+    }
+  },
+  {
+    "source_seq": 5,
+    "type": "step.started",
+    "stage_key": "experiment",
+    "actor": null,
+    "payload": {
+      "step_id": "plan"
+    }
+  },
+  {
+    "source_seq": 6,
+    "type": "agent.message",
+    "stage_key": "experiment",
+    "actor": "methodologist",
+    "payload": {
+      "message_id": "m10.plan",
+      "text": "Planning a paired simulation for H1: is it testable without real data?",
+      "done": true
+    }
+  },
+  {
+    "source_seq": 7,
+    "type": "step.completed",
+    "stage_key": "experiment",
+    "actor": null,
+    "payload": {
+      "step_id": "plan"
+    }
+  },
+  {
+    "source_seq": 8,
+    "type": "step.started",
+    "stage_key": "experiment",
+    "actor": null,
+    "payload": {
+      "step_id": "plan_gate"
+    }
+  },
+  {
+    "source_seq": 9,
+    "type": "gate.opened",
+    "stage_key": "experiment",
+    "actor": "pi",
+    "payload": {
+      "gate": {
+        "id": "g-plan",
+        "kind": "plan",
+        "title": "Approve the experiment plan",
+        "why": "Every experiment stops here once, so a person checks what will be tested before any code runs.",
+        "summary": [
+          "Metric: rounds to reach the target (rounds)",
+          "Baseline: constant mixing weight",
+          "Treatment: mixing weight that decays with staleness",
+          "Setting: a toy quadratic objective with random delays",
+          "8 paired seeds, at most 2 s per run",
+          "Estimate: mean over seeds of (treatment − baseline); predicted sign < 0",
+          "Falsification (from the hypothesis): The hypothesis is wrong if the time difference is not below 0.",
+          "Falsification zone used by the code: the hypothesis is contradicted if the whole 95% interval is at or above 0",
+          "Simulation only, synthetic data: a result can be consistent with the hypothesis in simulation, never proof about real systems."
+        ],
+        "options": [
+          {
+            "id": "approve",
+            "label": "Approve and run",
+            "recommended": true,
+            "description": "Lock this plan; the code is written and run against it.",
+            "leads_to": "Code is written and run in the sandbox.",
+            "confirm_label": "Run it"
+          },
+          {
+            "id": "reject",
+            "label": "Reject",
+            "description": "Stop this experiment.",
+            "leads_to": "The experiment run is cancelled.",
+            "confirm_label": "Reject"
+          }
+        ],
+        "stop_index": 1,
+        "stop_total": 1,
+        "plan": {
+          "schema_version": 1,
+          "hypothesis_id": "H1",
+          "parent_run_id": "p-1",
+          "report_key": "H1.treatment_minus_baseline",
+          "metric": "rounds to reach the target",
+          "unit": "rounds",
+          "arms": {
+            "baseline": "constant mixing weight",
+            "treatment": "mixing weight that decays with staleness"
+          },
+          "estimand": "mean over seeds of (treatment − baseline)",
+          "prediction": "< 0",
+          "zone": [0.0, null],
+          "falsification_text": "The hypothesis is wrong if the time difference is not below 0.",
+          "setting": "a toy quadratic objective with random delays",
+          "seeds": 8,
+          "per_seed_budget_s": 2.0,
+          "simulable": true,
+          "simulable_reason": "it is about an algorithm's behaviour under stated conditions",
+          "data_origin": "synthetic",
+          "claim_scope": "simulation_only",
+          "plan_hash": "sha256:634986b886ca96d5fd8a6ae45cad5b35160bf6d2ab8cfc3a6c9d9852b48c65d0"
+        }
+      }
+    }
+  },
+  {
+    "source_seq": 10,
+    "type": "run.status",
+    "stage_key": null,
+    "actor": null,
+    "payload": {
+      "status": "awaiting_review"
+    }
+  },
+  {
+    "source_seq": 11,
+    "type": "gate.resolved",
+    "stage_key": "experiment",
+    "actor": null,
+    "payload": {
+      "gate_id": "g-plan",
+      "answer": {
+        "option_id": "approve"
+      },
+      "summary": "Plan approved and locked."
+    }
+  },
+  {
+    "source_seq": 12,
+    "type": "step.completed",
+    "stage_key": "experiment",
+    "actor": null,
+    "payload": {
+      "step_id": "plan_gate"
+    }
+  },
+  {
+    "source_seq": 13,
+    "type": "plan.locked",
+    "stage_key": "experiment",
+    "actor": "pi",
+    "payload": {
+      "plan_id": "sha256:634986b886ca96d5fd8a6ae45cad5b35160bf6d2ab8cfc3a6c9d9852b48c65d0",
+      "plan": {
+        "schema_version": 1,
+        "hypothesis_id": "H1",
+        "parent_run_id": "p-1",
+        "report_key": "H1.treatment_minus_baseline",
+        "metric": "rounds to reach the target",
+        "unit": "rounds",
+        "arms": {
+          "baseline": "constant mixing weight",
+          "treatment": "mixing weight that decays with staleness"
+        },
+        "estimand": "mean over seeds of (treatment − baseline)",
+        "prediction": "< 0",
+        "zone": [0.0, null],
+        "falsification_text": "The hypothesis is wrong if the time difference is not below 0.",
+        "setting": "a toy quadratic objective with random delays",
+        "seeds": 8,
+        "per_seed_budget_s": 2.0,
+        "simulable": true,
+        "simulable_reason": "it is about an algorithm's behaviour under stated conditions",
+        "data_origin": "synthetic",
+        "claim_scope": "simulation_only",
+        "plan_hash": "sha256:634986b886ca96d5fd8a6ae45cad5b35160bf6d2ab8cfc3a6c9d9852b48c65d0"
+      },
+      "hypotheses": [
+        {
+          "id": "H1",
+          "statement": "Under matched asynchronous training, staleness-aware aggregation reduces the wall-clock time to a validation target relative to staleness-agnostic aggregation.",
+          "short": "Under matched asynchronous training, staleness-aware aggregation reduces the wa…",
+          "prediction": "< 0",
+          "outcome": "wall-clock time to target",
+          "exposure": "staleness-aware aggregation",
+          "estimand": "mean over seeds of (treatment − baseline)",
+          "method": "simulation",
+          "report_key": "H1.treatment_minus_baseline",
+          "sub_question": "SQ1",
+          "gap": "G1",
+          "novelty": "new",
+          "rationale": "stale updates hurt",
+          "falsify": {
+            "text": "The hypothesis is wrong if the time difference is not below 0.",
+            "zone": [0.0, null],
+            "unit": "rounds"
+          }
+        }
+      ],
+      "design": {
+        "independent": ["arm: constant mixing weight vs mixing weight that decays with staleness"],
+        "dependent": ["rounds to reach the target (rounds)"],
+        "controls": ["same seed for both arms (8 seeds)", "a toy quadratic objective with random delays"]
+      }
+    }
+  },
+  {
+    "source_seq": 14,
+    "type": "run.status",
+    "stage_key": null,
+    "actor": null,
+    "payload": {
+      "status": "running"
+    }
+  },
+  {
+    "source_seq": 15,
+    "type": "step.started",
+    "stage_key": "experiment",
+    "actor": null,
+    "payload": {
+      "step_id": "code"
+    }
+  },
+  {
+    "source_seq": 16,
+    "type": "node.created",
+    "stage_key": "experiment",
+    "actor": "methodologist",
+    "payload": {
+      "node": {
+        "id": "H1-v1",
+        "hypothesis_id": "H1",
+        "version": 1,
+        "parent_id": null,
+        "kind": "draft",
+        "title": "First version"
+      }
+    }
+  },
+  {
+    "source_seq": 17,
+    "type": "node.code",
+    "stage_key": "experiment",
+    "actor": null,
+    "payload": {
+      "node_id": "H1-v1",
+      "lines": [
+        {
+          "text": "import random",
+          "added": false
+        },
+        {
+          "text": "",
+          "added": false
+        },
+        {
+          "text": "def run(arm, seed):",
+          "added": false
+        },
+        {
+          "text": "    return undefined_name + 1",
+          "added": false
+        }
+      ]
+    }
+  },
+  {
+    "source_seq": 18,
+    "type": "node.run_started",
+    "stage_key": "experiment",
+    "actor": "code",
+    "payload": {
+      "node_id": "H1-v1"
+    }
+  },
+  {
+    "source_seq": 19,
+    "type": "node.log",
+    "stage_key": "experiment",
+    "actor": "code",
+    "payload": {
+      "node_id": "H1-v1",
+      "level": "command",
+      "text": "python harness.py  # 8 seeds × 2 arms"
+    }
+  },
+  {
+    "source_seq": 20,
+    "type": "node.log",
+    "stage_key": "experiment",
+    "actor": "code",
+    "payload": {
+      "node_id": "H1-v1",
+      "level": "info",
+      "text": "0 paired seeds with finite values"
+    }
+  },
+  {
+    "source_seq": 21,
+    "type": "node.log",
+    "stage_key": "experiment",
+    "actor": "code",
+    "payload": {
+      "node_id": "H1-v1",
+      "level": "error",
+      "text": "Only 0 of 8 seeds gave a finite value for both arms; every seed must work within its budget.\nNameError: name 'undefined_name' is not defined"
+    }
+  },
+  {
+    "source_seq": 22,
+    "type": "node.finished",
+    "stage_key": "experiment",
+    "actor": "code",
+    "payload": {
+      "node_id": "H1-v1",
+      "outcome": "crashed",
+      "error": "Only 0 of 8 seeds gave a finite value for both arms; every seed must work within its budget."
+    }
+  },
+  {
+    "source_seq": 23,
+    "type": "node.created",
+    "stage_key": "experiment",
+    "actor": "methodologist",
+    "payload": {
+      "node": {
+        "id": "H1-v2",
+        "hypothesis_id": "H1",
+        "version": 2,
+        "parent_id": "H1-v1",
+        "kind": "debug",
+        "title": "Fix 1"
+      }
+    }
+  },
+  {
+    "source_seq": 24,
+    "type": "node.code",
+    "stage_key": "experiment",
+    "actor": null,
+    "payload": {
+      "node_id": "H1-v2",
+      "lines": [
+        {
+          "text": "import random",
+          "added": false
+        },
+        {
+          "text": "",
+          "added": false
+        },
+        {
+          "text": "def run(arm, seed):",
+          "added": false
+        },
+        {
+          "text": "    rng = random.Random(seed)",
+          "added": true
+        },
+        {
+          "text": "    base = 100 + rng.random() * 10",
+          "added": true
+        },
+        {
+          "text": "    return base - 20 if arm == \"treatment\" else base",
+          "added": true
+        }
+      ]
+    }
+  },
+  {
+    "source_seq": 25,
+    "type": "node.run_started",
+    "stage_key": "experiment",
+    "actor": "code",
+    "payload": {
+      "node_id": "H1-v2"
+    }
+  },
+  {
+    "source_seq": 26,
+    "type": "node.log",
+    "stage_key": "experiment",
+    "actor": "code",
+    "payload": {
+      "node_id": "H1-v2",
+      "level": "command",
+      "text": "python harness.py  # 8 seeds × 2 arms"
+    }
+  },
+  {
+    "source_seq": 27,
+    "type": "node.log",
+    "stage_key": "experiment",
+    "actor": "code",
+    "payload": {
+      "node_id": "H1-v2",
+      "level": "info",
+      "text": "8 paired seeds with finite values"
+    }
+  },
+  {
+    "source_seq": 28,
+    "type": "node.finished",
+    "stage_key": "experiment",
+    "actor": "code",
+    "payload": {
+      "node_id": "H1-v2",
+      "outcome": "works"
+    }
+  },
+  {
+    "source_seq": 29,
+    "type": "step.completed",
+    "stage_key": "experiment",
+    "actor": null,
+    "payload": {
+      "step_id": "code"
+    }
+  },
+  {
+    "source_seq": 30,
+    "type": "stage.completed",
+    "stage_key": "experiment",
+    "actor": null,
+    "payload": {
+      "summary": "Version 2 gave 8 paired seeds."
+    }
+  },
+  {
+    "source_seq": 31,
+    "type": "stage.started",
+    "stage_key": "interpret",
+    "actor": null,
+    "payload": {
+      "plan": {
+        "key": "interpret",
+        "stage": "interpret",
+        "title": "Read the result",
+        "has_gate": false,
+        "pipeline": [12],
+        "purpose": "The engine, not the model, computes the estimate, interval and verdict.",
+        "reads": ["Raw values per seed"],
+        "cast": ["interpreter"],
+        "steps": [
+          {
+            "id": "analyse",
+            "title": "Compute the result",
+            "actor": "interpreter",
+            "explain": "The difference, its 95% interval and the verdict are computed by code."
+          }
+        ]
+      }
+    }
+  },
+  {
+    "source_seq": 32,
+    "type": "step.started",
+    "stage_key": "interpret",
+    "actor": null,
+    "payload": {
+      "step_id": "analyse"
+    }
+  },
+  {
+    "source_seq": 33,
+    "type": "result.recorded",
+    "stage_key": "experiment",
+    "actor": "code",
+    "payload": {
+      "result": {
+        "key": "H1.treatment_minus_baseline",
+        "hypothesis_id": "H1",
+        "round": 1,
+        "node_id": "H1-v2",
+        "estimate": -20.0,
+        "ci_low": -20.0,
+        "ci_high": -20.0,
+        "n_seeds": 8,
+        "data_origin": "synthetic",
+        "claim_scope": "simulation_only",
+        "ci_level": 0.95,
+        "baseline_mean": 103.5,
+        "treatment_mean": 83.5,
+        "n_paired": 8
+      },
+      "best_node_id": "H1-v2"
+    }
+  },
+  {
+    "source_seq": 34,
+    "type": "evidence.row",
+    "stage_key": "interpret",
+    "actor": "interpreter",
+    "payload": {
+      "hypothesis": {
+        "id": "H1",
+        "statement": "Under matched asynchronous training, staleness-aware aggregation reduces the wall-clock time to a validation target relative to staleness-agnostic aggregation.",
+        "short": "Under matched asynchronous training, staleness-aware aggregation reduces the wa…",
+        "prediction": "< 0",
+        "outcome": "wall-clock time to target",
+        "exposure": "staleness-aware aggregation",
+        "estimand": "mean over seeds of (treatment − baseline)",
+        "method": "simulation",
+        "report_key": "H1.treatment_minus_baseline",
+        "sub_question": "SQ1",
+        "gap": "G1",
+        "novelty": "new",
+        "rationale": "stale updates hurt",
+        "falsify": {
+          "text": "The hypothesis is wrong if the time difference is not below 0.",
+          "zone": [0.0, null],
+          "unit": "rounds"
+        }
+      },
+      "result": {
+        "key": "H1.treatment_minus_baseline",
+        "hypothesis_id": "H1",
+        "round": 1,
+        "node_id": "H1-v2",
+        "estimate": -20.0,
+        "ci_low": -20.0,
+        "ci_high": -20.0,
+        "n_seeds": 8,
+        "data_origin": "synthetic",
+        "claim_scope": "simulation_only",
+        "ci_level": 0.95,
+        "baseline_mean": 103.5,
+        "treatment_mean": 83.5,
+        "n_paired": 8
+      }
+    }
+  },
+  {
+    "source_seq": 35,
+    "type": "verdict.written",
+    "stage_key": "interpret",
+    "actor": "interpreter",
+    "payload": {
+      "hypothesis_id": "H1",
+      "verdict": "supported",
+      "label": "consistent_in_simulation",
+      "scope": "simulation",
+      "reason": "In a simulation with synthetic data (8 paired seeds), treatment minus baseline in rounds to reach the target was -20 rounds (95% CI -20 to -20); this is consistent with H1 in simulation (CI entirely outside the falsification zone, on the predicted side)."
+    }
+  },
+  {
+    "source_seq": 36,
+    "type": "step.completed",
+    "stage_key": "interpret",
+    "actor": null,
+    "payload": {
+      "step_id": "analyse"
+    }
+  },
+  {
+    "source_seq": 37,
+    "type": "stage.completed",
+    "stage_key": "interpret",
+    "actor": null,
+    "payload": {
+      "summary": "In a simulation with synthetic data (8 paired seeds), treatment minus baseline in rounds to reach the target was -20 rounds (95% CI -20 to -20); this is consistent with H1 in simulation (CI entirely outside the falsification zone, on the predicted side)."
+    }
+  },
+  {
+    "source_seq": 38,
+    "type": "run.completed",
+    "stage_key": null,
+    "actor": null,
+    "payload": {
+      "usage": {
+        "prompt_tokens": 30,
+        "completion_tokens": 30,
+        "cost_usd": null,
+        "calls": 3
+      }
+    }
+  }
+]

@@ -9,7 +9,25 @@ import { signedValue, zoneInWords } from "./experiment-plan";
 import { EXPERIMENT_PLAN, EXPERIMENT_RUN_ID, experimentRunEvents } from "./fixtures/experiment-run";
 import { applyRunEvent, failureText, replayRunEvents } from "./reducer";
 import type { ExperimentContent, InterpretContent } from "./run-state";
+import { displayStatus } from "./selectors";
 import { verdictDisplay } from "./verdict-label";
+import { readFileSync } from "node:fs";
+
+/** The engine's own stream of an experiment run, as the Worker relays it: `source_seq` becomes `seq`, with the run id and a time added. */
+const engineEvents: RunEvent[] = (
+  JSON.parse(readFileSync(new URL("./fixtures/experiment-run.engine.json", import.meta.url), "utf8")) as {
+    source_seq: number;
+  }[]
+).map(
+  ({ source_seq, ...rest }) =>
+    ({ ...rest, seq: source_seq, run_id: "run-engine", ts: "2026-12-01T10:00:00Z" }) as unknown as RunEvent,
+);
+
+const replayTo = (seq: number) =>
+  replayRunEvents(
+    "run-engine",
+    engineEvents.filter((e) => e.seq <= seq),
+  );
 
 const upTo = (events: RunEvent[], type: RunEvent["type"]) =>
   events.slice(0, events.findIndex((e) => e.type === type) + 1);
@@ -145,5 +163,40 @@ describe("stage-2 files", () => {
     expect(
       toExperimentResult({ hypothesis_id: "H1", verdict: "inconclusive", estimate: 1, n_seeds: 12 }),
     ).toMatchObject({ verdict: "inconclusive", estimate: 1, ci_low: null, n_seeds: 12 });
+  });
+});
+
+describe("the engine's real experiment stream", () => {
+  it("keeps the hypotheses the engine names before the experiment stage starts", () => {
+    const x = replayTo(4).stages.experiment.content as ExperimentContent;
+    expect(x.hypotheses.map((h) => h.id)).toEqual(["H1"]);
+    expect(x.nodeOrder.H1).toEqual([]);
+  });
+
+  it("waits at the plan gate, then goes on once it is approved", () => {
+    const waiting = replayTo(10);
+    expect(waiting.gate).toMatchObject({ id: "g-plan", kind: "plan", plan: { metric: "rounds to reach the target" } });
+    expect(displayStatus(waiting)).toBe("waiting");
+    expect(waiting.feed.some((f) => f.kind === "message" && /Planning a paired simulation/.test(f.text))).toBe(true);
+    const approved = replayTo(12);
+    expect(approved.gate).toBeNull();
+    expect(approved.lifecycle).toBe("running");
+    expect(approved.decisions.at(-1)).toMatchObject({ text: "Plan approved and locked.", gateKind: "plan" });
+    const locked = replayTo(14);
+    expect(displayStatus(locked)).toBe("running");
+    expect((locked.stages.experiment.content as ExperimentContent).planLocked).toBe(true);
+  });
+
+  it("shows attempt 1 crashed with its errors and attempt 2 working, then the honest verdict", () => {
+    const state = replayRunEvents("run-engine", engineEvents);
+    const x = state.stages.experiment.content as ExperimentContent;
+    expect(x.nodeOrder.H1).toEqual(["H1-v1", "H1-v2"]);
+    expect(x.nodes["H1-v1"].status).toBe("crashed");
+    expect(x.nodes["H1-v1"].logs.filter((l) => l.level === "error")).toHaveLength(1);
+    expect(x.nodes["H1-v2"]).toMatchObject({ status: "works", best: true });
+    expect(x.results.H1).toMatchObject({ estimate: -20, n_seeds: 8, n_paired: 8, data_origin: "synthetic" });
+    const row = (state.stages.interpret.content as InterpretContent).rows[0];
+    expect(verdictDisplay(row.verdict, row.label, row.scope)?.text).toBe("Consistent in simulation");
+    expect(displayStatus(state)).toBe("completed");
   });
 });

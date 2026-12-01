@@ -334,6 +334,8 @@ export interface RunState {
   stopped?: boolean;
   /** The engine has been quiet this long, in minutes; cleared by the next thing it does. */
   stalled?: number;
+  /** An experiment run's hypotheses, sent before its experiment stage started: they go to that stage when it does. */
+  pendingHypotheses?: Hypothesis[];
 }
 
 export function emptyContent(plan: StagePlan): StageContent {
