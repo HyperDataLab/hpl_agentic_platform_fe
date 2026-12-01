@@ -13,6 +13,7 @@ import { AnimatedNumber } from "../animated-number";
 import { AgentCursor, PulseDot } from "../run-bits";
 import { useReveal, WorkspaceContext } from "../workspace-context";
 import { Pane, Placeholder, TypeText } from "./scene-ui";
+import { SnowballPane } from "./snowball-pane";
 
 const SOURCE_TONE: Record<string, string> = {
   openalex: "bg-cyan-600",
@@ -321,6 +322,7 @@ export function SearchScene({ data, live }: { data: SearchContent; live: boolean
           ) : (
             <Placeholder>Each query then goes to every source</Placeholder>
           )}
+          {data.collected?.snowball && <SnowballPane data={data.collected.snowball} live={live} />}
           {data.collected && (
             <Pane title="Saved for the next stages" className="flex-1">
               <div data-cursor="files" className="flex flex-col gap-1.5">

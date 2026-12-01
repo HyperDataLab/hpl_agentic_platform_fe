@@ -236,6 +236,36 @@ export interface LiteratureSource {
   name: string;
 }
 
+/** A paper the citation snowball added, or a search result it found central. */
+export interface SnowballPaper {
+  paper_id: string;
+  title: string;
+  year: number | null;
+  citations: number;
+  /** backward: cited by the seeds; forward: cites the seeds; search: already found by a query. */
+  origin: "backward" | "forward" | "search";
+  /** cited_by_seeds + cites_seeds. */
+  seed_links: number;
+  cited_by_seeds: number;
+  cites_seeds: number;
+}
+
+/** The one-hop citation snowball run after the keyword search (stage 4). */
+export interface SnowballSummary {
+  /** Seed papers: PaperLab anchors and papers found by two or more planned queries. */
+  seeds?: number;
+  seeds_with_refs?: number;
+  /** OpenAlex requests the snowball made. */
+  requests?: number;
+  added?: number;
+  /** Seed links a work needs to count as central. */
+  min_links?: number;
+  forward_seeds?: number;
+  candidates_outside_pool?: number;
+  errors?: string[];
+  papers?: SnowballPaper[];
+}
+
 /** One source's record of a paper found more than once. */
 export interface SourceRecord {
   source: string;
@@ -872,6 +902,8 @@ export type RunEvent =
         collected_at: string;
         /** What each source returned, keyed by source id. */
         per_source?: Record<string, { requests: number; papers: number; errors?: string[] }>;
+        /** Citation snowball after the keyword search; null or absent for runs without one. */
+        snowball?: SnowballSummary | null;
       }
     >
   // screen: stage 5
