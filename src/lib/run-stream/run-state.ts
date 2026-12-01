@@ -46,6 +46,7 @@ import type {
   SetAside,
   ShortlistPaper,
   Skill,
+  SnowballSummary,
   SourceRecord,
   StagePlan,
   SubQuestion,
@@ -109,6 +110,7 @@ export interface SearchContent {
     files: { name: string; detail: string }[];
     collected_at: string;
     per_source?: Record<string, { requests: number; papers: number; errors?: string[] }>;
+    snowball?: SnowballSummary | null;
   };
 }
 
