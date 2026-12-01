@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { cn } from "cn";
-import { Headphones, Pause, Play, Settings2, Square } from "lucide-react";
+import { FileText, Headphones, Pause, Play, Settings2, Square } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -65,7 +65,7 @@ function VoiceSettings({ speakers }: { speakers: string[] }) {
               <Input
                 id={`voice-${speaker}`}
                 value={voices[speaker] ?? ""}
-                placeholder={speaker === "narrator" ? "studio-92674" : "Default"}
+                placeholder={speaker === "narrator" ? "Jm5cgWlt6F9yZdt6v8PC" : "Default"}
                 onChange={(event) => setVoices((v) => ({ ...v, [speaker]: event.target.value }))}
                 className="h-7 text-xs"
               />
@@ -81,9 +81,10 @@ function VoiceSettings({ speakers }: { speakers: string[] }) {
 }
 
 /**
- * "Nghe giải thích": a Vietnamese spoken explanation of one finished step, written from the step's own papers,
- * scores and agent messages. Nothing is written or spoken until the person presses the button, and each line is made only when it is played; a script or audio
- * made before is reused from the worker's cache.
+ * A Vietnamese explanation of one finished step, written from the step's own papers, scores and agent messages, in
+ * two steps that each cost only when the person asks: "Xem giải thích" writes and shows the text (LLM only), and
+ * "Nghe audio" turns audio on, which makes each line with ElevenLabs only when it is played. Scripts and audio made
+ * before are reused from the worker's R2 cache.
  */
 export function NarrationPanel({ state, stageKey }: { state: RunState; stageKey: string }) {
   const projectId = useProjectId();
@@ -166,10 +167,18 @@ export function NarrationPanel({ state, stageKey }: { state: RunState; stageKey:
     }
   };
 
-  const start = async () => {
+  const listen = (made: NarrationScript, index = 0) => {
+    if (!made.tts) {
+      toast.warning("Audio is not set up yet: the worker has no ElevenLabs key.");
+      return;
+    }
     reset();
     abort.current = new AbortController();
-    if (script) return play(script, 0);
+    void play(made, index);
+  };
+
+  const start = async () => {
+    if (script) return;
     const digest = stepDigest(state, stageKey);
     if (!digest) {
       toast.error("This step has too much content to explain in one go.");
@@ -191,9 +200,8 @@ export function NarrationPanel({ state, stageKey }: { state: RunState; stageKey:
         cast,
         llm,
       });
+      // Text first; ElevenLabs is called only when the person turns audio on.
       setScript(made);
-      if (made.tts) await play(made, 0);
-      else toast.warning("Audio is not set up yet, showing the transcript only.");
     } catch (error) {
       showError(error, "Could not write the explanation.");
     } finally {
@@ -220,12 +228,18 @@ export function NarrationPanel({ state, stageKey }: { state: RunState; stageKey:
         <Button
           size="sm"
           onClick={() => void start()}
-          disabled={!done || writing}
+          disabled={!done || writing || Boolean(script)}
           title={done ? undefined : "Available once this step is done"}
         >
-          {writing ? <Spinner /> : <Headphones />}
-          Nghe giải thích
+          {writing ? <Spinner /> : <FileText />}
+          Xem giải thích
         </Button>
+        {script && !playing && (
+          <Button size="sm" variant="outline" onClick={() => listen(script)} disabled={loadingAudio}>
+            <Headphones />
+            Nghe audio
+          </Button>
+        )}
         {playing && (
           <>
             <Button size="icon-sm" variant="outline" onClick={togglePause} aria-label={paused ? "Resume" : "Pause"}>
@@ -281,12 +295,8 @@ export function NarrationPanel({ state, stageKey }: { state: RunState; stageKey:
                 <button
                   type="button"
                   className="font-medium text-muted-foreground text-xs hover:text-foreground"
-                  onClick={() => {
-                    if (!script.tts) return;
-                    reset();
-                    abort.current = new AbortController();
-                    void play(script, index);
-                  }}
+                  title="Play from this line"
+                  onClick={() => listen(script, index)}
                 >
                   {speakerName(segment.speaker)}
                 </button>
