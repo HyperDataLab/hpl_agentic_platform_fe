@@ -28,7 +28,8 @@ export function ExperimentsSection({ project, canWrite }: WorkspaceProps) {
       .getById(project.id, selectedRun)
       .then(({ data: run }) => {
         if (!current) return;
-        attachRun(project.id, run, isActiveRun(run.status));
+        // An experiment run opens here too, but never becomes the Research flow's run.
+        attachRun(project.id, run, run.kind !== "experiment" && isActiveRun(run.status));
         openWorkspace(run.id);
         router.replace(`/projects/${encodeURIComponent(project.id)}/experiments`);
       })
