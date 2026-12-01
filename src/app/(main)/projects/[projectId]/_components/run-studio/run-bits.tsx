@@ -8,8 +8,9 @@ import { type OrbState, ThinkingOrb } from "thinking-orbs";
 
 import type { AgentRole, Verdict } from "@/lib/run-stream/contract";
 import type { RunDisplayStatus } from "@/lib/run-stream/selectors";
+import { verdictDisplay } from "@/lib/run-stream/verdict-label";
 
-import { AGENTS, STATUS_TONE, VERDICT } from "./run-meta";
+import { AGENTS, STATUS_TONE, VERDICT_TONE } from "./run-meta";
 
 /** The kind of work each step does, as an orb draws it. Review stops listen; anything else just works. */
 const ORB_OF_STEP: Record<string, OrbState> = {
@@ -118,8 +119,24 @@ export function StatusPill({ status, className }: { status: RunDisplayStatus; cl
   );
 }
 
-export function VerdictBadge({ verdict, className }: { verdict: Verdict; className?: string }) {
-  const tone = VERDICT[verdict];
+/**
+ * A verdict chip. A verdict with a `label` or a `scope` rests on a simulation and shows its honest label, such as
+ * "Consistent in simulation", never the bare word "Supported".
+ */
+export function VerdictBadge({
+  verdict,
+  label,
+  scope,
+  className,
+}: {
+  verdict?: Verdict;
+  label?: string | null;
+  scope?: string | null;
+  className?: string;
+}) {
+  const shown = verdictDisplay(verdict, label, scope);
+  if (!shown) return null;
+  const tone = VERDICT_TONE[shown.tone];
   return (
     <motion.span
       initial={{ scale: 0.6, opacity: 0 }}
@@ -132,7 +149,7 @@ export function VerdictBadge({ verdict, className }: { verdict: Verdict; classNa
       )}
     >
       <span className={cn("size-1.5 rounded-full", tone.dot)} />
-      {tone.label}
+      {shown.text}
     </motion.span>
   );
 }

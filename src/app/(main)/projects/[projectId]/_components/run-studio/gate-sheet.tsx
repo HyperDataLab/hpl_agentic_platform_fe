@@ -16,6 +16,7 @@ import type { Decision, Gate, GateAnswer, OwnFinding } from "@/lib/run-stream/co
 import { AcceptReview } from "./accept-review";
 import { CharterReview } from "./charter-panel";
 import { ForkDiagram } from "./fork-diagram";
+import { PlanDetails } from "./plan-details";
 import { RevisePicker } from "./revise-picker";
 import { PulseDot } from "./run-bits";
 import { MODES } from "./run-meta";
@@ -162,7 +163,7 @@ export function GateSheet({
         transition={{ type: "spring", stiffness: 260, damping: 30 }}
         className={cn(
           "absolute inset-x-4 bottom-4 z-30 mx-auto flex max-h-[calc(100%-2rem)] flex-col overflow-hidden rounded-2xl bg-popover text-popover-foreground shadow-2xl ring-1 ring-foreground/10",
-          document ? "max-w-[880px]" : "max-w-[700px]",
+          document || gate.kind === "plan" ? "max-w-[880px]" : "max-w-[700px]",
         )}
       >
         {gate.kind === "charter" ? (
@@ -179,7 +180,9 @@ export function GateSheet({
                   <b className="font-semibold">Why Popper stopped here.</b> {gate.why}
                 </p>
               </div>
-              {shownDecision ? (
+              {gate.kind === "plan" && gate.plan ? (
+                <PlanDetails plan={gate.plan} />
+              ) : shownDecision ? (
                 <ForkDiagram choice={shownDecision} round={round} className="max-w-[520px]" />
               ) : (
                 gate.summary.length > 0 && (
@@ -259,7 +262,7 @@ export function GateSheet({
                         {o.label}
                         {o.recommended && (
                           <span className="rounded-full bg-muted px-1.5 py-px font-medium text-[11px] text-muted-foreground">
-                            PI recommends
+                            {gate.kind === "plan" ? "Recommended" : "PI recommends"}
                           </span>
                         )}
                       </span>

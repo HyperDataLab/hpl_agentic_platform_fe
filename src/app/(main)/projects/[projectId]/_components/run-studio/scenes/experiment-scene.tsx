@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import type { Hypothesis, TestDesign } from "@/lib/run-stream/contract";
 import type { ExperimentContent, NodeState } from "@/lib/run-stream/run-state";
 
+import { PlanDetails } from "../plan-details";
 import { AgentCursor, launchFlight } from "../run-bits";
 import { useReveal } from "../workspace-context";
 import { Pane, Placeholder } from "./scene-ui";
@@ -485,7 +486,11 @@ export function ExperimentScene({ data, live }: { data: ExperimentContent; live:
 
   return (
     <div ref={scene} className="relative flex flex-col gap-4">
-      {data.planId ? (
+      {data.experimentPlan ? (
+        <Pane title="Test plan" aside={data.planLocked ? "stage-10/plan.json · locked" : "waiting for your approval"}>
+          <PlanDetails plan={data.experimentPlan} locked={data.planLocked} />
+        </Pane>
+      ) : data.planId ? (
         <PlanPane planId={data.planId} plan={data.plan} design={data.design} live={live} />
       ) : (
         <Placeholder icon={<Lock className="size-3.5" />}>
