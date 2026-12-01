@@ -57,14 +57,18 @@ export function withCorpora(value: RunSources, ids: string[]): RunSources {
 const TOGGLES: { key: "lab_kg" | "sciatlas" | "fulltext"; label: string; line: string }[] = [
   { key: "lab_kg", label: "Lab knowledge graph", line: "Papers the lab has already read and linked." },
   { key: "sciatlas", label: "SciAtlas", line: "A second search over SciAtlas, next to OpenAlex." },
-  { key: "fulltext", label: "Full texts", line: "Read stored PDFs (PaperFetchHub) instead of abstracts only." },
+  {
+    key: "fulltext",
+    label: "Full texts",
+    line: "Read stored PDFs (PaperFetchHub) instead of abstracts only. On when a corpus is picked.",
+  },
 ];
 
 function corpusHint(corpora: { isPending: boolean; isError: boolean; data?: Corpus[] }) {
   if (corpora.isPending) return "Loading the lab's corpora…";
   if (corpora.isError) return "Unable to load PaperLab's corpora. The run can still start without one.";
   return corpora.data?.length
-    ? "Pick any number. Their papers seed the literature search."
+    ? "Pick any number. Their papers join the shortlist as anchors and are read in full text. Finding papers is OpenAlex, Semantic Scholar and arXiv's job."
     : "PaperLab has no corpora yet.";
 }
 
@@ -138,7 +142,7 @@ function CorpusPicker({ id, value, onChange }: { id: string; value: RunSources; 
   );
 }
 
-/** Where the run reads papers from, besides the open literature search. */
+/** What the run reads beyond the open literature search (OpenAlex, Semantic Scholar, arXiv). */
 export function SourcesInput({ value, onChange }: { value: RunSources; onChange(value: RunSources): void }) {
   const id = useId();
   const set = (patch: Partial<RunSources>) => onChange({ ...value, ...patch });
