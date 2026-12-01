@@ -6,7 +6,7 @@ import { RunStatus } from "@/types/enums";
 import apiService from "../core";
 import { projectPath, runPath } from "../request";
 import type { ListParams } from "../types";
-import { type WorkerRun, workerRuns } from "./worker-store";
+import { type RunKind, runKind, type WorkerRun, workerRuns } from "./worker-store";
 
 export { RunStatus } from "@/types/enums";
 
@@ -109,6 +109,10 @@ export interface RunItem {
   current_stage?: { stage_run_id: string; stage_key: string; status: string; phase?: string | null } | null;
   /** Whether the Platform repairs the run by itself, or needs someone to act. */
   recovery?: RunRecovery | null;
+  /** `research` (stage 1) or `experiment` (stage 2: one hypothesis of a research run, tested in a simulation). */
+  kind?: RunKind;
+  parent_run_id?: string | null;
+  hypothesis_id?: string | null;
 }
 
 /** The question a run answers, as the researcher wrote it; null for a run that explores a dataset. */
@@ -195,13 +199,16 @@ const notSupported = (what: string) =>
   new ApiError(501, "NOT_SUPPORTED", `${what} isn't available with the i2h engine yet.`);
 
 const STATUSES = new Set<string>(Object.values(RunStatus));
-export function toRunStatus(status: string | null | undefined): RunStatus {
+export function toRunStatus(status: string | null | undefined, message?: string | null): RunStatus {
+  // A run a person cancelled (such as a rejected test plan) ends as stopped, whatever the engine calls it.
+  if (status === "cancelled" || (status === "failed" && /^cancel/i.test(message?.trim() ?? "")))
+    return RunStatus.Stopped;
   return status && STATUSES.has(status) ? (status as RunStatus) : RunStatus.Queued;
 }
 
 /** A run as the app shows it, from the worker's run list (D1) or its live state. */
 export function toRunItem(projectId: string, run: WorkerRun): RunItem {
-  const status = toRunStatus(run.status);
+  const status = toRunStatus(run.status, run.message);
   const finished = [RunStatus.Completed, RunStatus.Failed, RunStatus.Stopped].includes(status);
   const topic = run.topic ?? "";
   const domains = run.domains ?? [];
@@ -244,6 +251,9 @@ export function toRunItem(projectId: string, run: WorkerRun): RunItem {
     pipeline_key: null,
     current_stage: null,
     recovery: null,
+    kind: runKind(run),
+    parent_run_id: run.parent_run_id ?? null,
+    hypothesis_id: run.hypothesis_id ?? null,
   };
 }
 
@@ -318,7 +328,7 @@ async function control(projectId: string, runId: string, action: "pause" | "canc
 }
 
 export const fetchRuns = {
-  /** The project's runs, newest first, from the worker's run list. */
+  /** The project's research runs, newest first, from the worker's run list. Experiment runs are listed apart. */
   getList: async (projectId: string, params?: ListParams, signal?: AbortSignal): Promise<RunListResponse> => {
     const runs = await workerRuns.list(projectId, params?.limit, signal);
     return ok(

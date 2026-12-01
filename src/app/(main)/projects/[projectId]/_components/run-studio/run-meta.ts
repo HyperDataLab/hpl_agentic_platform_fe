@@ -1,5 +1,6 @@
 import type { AgentRole, GateKind, ReviewMode, RuleId, RunStage, Verdict } from "@/lib/run-stream/contract";
 import { RUN_ENDS_AT, SHOW_DATA_STAGE, SHOW_LOCKED_STAGES, SHOW_MAP_STAGE } from "@/lib/run-stream/features";
+import type { VerdictTone } from "@/lib/run-stream/verdict-label";
 
 export interface AgentMeta {
   name: string;
@@ -199,6 +200,14 @@ export const STOP_INFO: Record<
     noun: "the final set",
     stage: "map",
   },
+  plan: {
+    title: "Approve the test plan",
+    where: "Before the experiment runs",
+    what: "Check the metric, the arms and the seeds. Nothing runs until you approve the plan.",
+    verb: "you approve the plan",
+    noun: "the test plan",
+    stage: "experiment",
+  },
 };
 
 export const STAGE_SHORT: Record<RunStage | "done", string> = {
@@ -295,6 +304,19 @@ export const VERDICT: Record<Verdict, { label: string; className: string; dot: s
       fill: "fill-amber-500",
     },
   };
+
+/** Colours of a verdict by what it means, for verdicts shown by their label. */
+export const VERDICT_TONE: Record<VerdictTone, { className: string; dot: string; stroke: string; fill: string }> = {
+  positive: VERDICT.supported,
+  negative: VERDICT.not_supported,
+  neutral: VERDICT.insufficient,
+  failed: {
+    className: "bg-muted text-muted-foreground",
+    dot: "bg-muted-foreground",
+    stroke: "stroke-muted-foreground",
+    fill: "fill-muted-foreground",
+  },
+};
 
 export const STATUS_TONE = {
   running: { label: "Running", className: "bg-sky-500/12 text-sky-700 dark:text-sky-300", dot: "bg-sky-500" },

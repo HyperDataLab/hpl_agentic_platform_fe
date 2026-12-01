@@ -28,6 +28,8 @@ export interface RunSession {
   label: string;
   /** A pipeline run: stages on engines, which can't be paused yet. */
   pipeline: boolean;
+  /** An experiment run (stage 2) tests one hypothesis of a research run; it is never the project's run. */
+  kind?: "research" | "experiment";
   /** When the run was created, ISO 8601. */
   createdAt: string;
   /** Has taken in a live event. Until then its events are history, such as a reload replaying how it ended. */
@@ -172,6 +174,7 @@ export const useRunStudio = create<RunStudioState>()((set, get) => {
           projectId,
           label: run.label ?? runLabel(run.id),
           pipeline,
+          kind: run.kind ?? "research",
           createdAt: run.created_at,
           // What the run already says about itself, until its events arrive.
           state: {

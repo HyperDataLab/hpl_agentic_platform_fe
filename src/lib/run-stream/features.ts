@@ -29,3 +29,9 @@ export const SHOW_WRITING_PREVIEW = false;
  * soon" steps. Hidden: the i2h engine's plan is scope → map.
  */
 export const SHOW_LOCKED_STAGES = false;
+
+/**
+ * The project menu's stages 2 and 3: Experiments (a hypothesis of a finished research run tested in a simulation) and
+ * Writing (the Writer for every finished research run). Research runs are not changed by it.
+ */
+export const SHOW_EXPERIMENT_STAGES = true;

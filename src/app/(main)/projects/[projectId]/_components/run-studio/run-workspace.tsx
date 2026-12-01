@@ -105,6 +105,7 @@ function RunWorkspace({ session }: { session: RunSession }) {
   const [holding, setHolding] = useState(false);
   const [answering, setAnswering] = useState(false);
   const status = displayStatus(state);
+  const experiment = session.kind === "experiment";
   const paused = state.lifecycle === "paused";
   // A run that failed has ended too: nothing is live and there is nothing to pause.
   const ended = state.completed || state.lifecycle === "failed";
@@ -227,7 +228,7 @@ function RunWorkspace({ session }: { session: RunSession }) {
   return (
     <WorkspaceContext.Provider value={ctx}>
       <motion.section
-        aria-label={`Research run ${session.label}`}
+        aria-label={`${experiment ? "Experiment run" : "Research run"} ${session.label}`}
         className="fixed inset-0 z-50 flex flex-col bg-background"
         initial={{ clipPath: from, opacity: openFrom ? 1 : 0 }}
         animate={{ clipPath: "inset(0px 0px 0px 0px round 0px)", opacity: 1 }}
@@ -237,7 +238,7 @@ function RunWorkspace({ session }: { session: RunSession }) {
         <header className="flex min-h-14 flex-wrap items-center gap-x-2.5 gap-y-1.5 border-b px-3 py-2 md:flex-nowrap md:pr-4">
           <Button variant="ghost" size="sm" onClick={closeWorkspace} title="Leave the workspace. The run keeps going.">
             <ArrowLeft />
-            Research flow
+            {experiment ? "Experiments" : "Research flow"}
           </Button>
           <Separator orientation="vertical" className="h-5 max-md:hidden" />
           <div className="flex min-w-0 flex-1 items-baseline gap-2.5">

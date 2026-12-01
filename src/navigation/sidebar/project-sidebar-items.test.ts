@@ -17,7 +17,22 @@ describe("project settings navigation", () => {
 
   it("shows only what the i2h-worker serves, and the language model settings", () => {
     const items = getProjectSidebarItems("p", ProjectRole.ProjectManager).flatMap((group) => group.items);
-    expect(items.map((item) => item.id)).toEqual(["project-overview", "project-experiments", "llm-settings"]);
+    expect(items.map((item) => item.id)).toEqual([
+      "project-overview",
+      "project-experiments",
+      "project-experiment-runs",
+      "project-writing",
+      "llm-settings",
+    ]);
     expect(items.find((item) => item.id === "llm-settings")).toMatchObject({ url: "/settings" });
+  });
+
+  it("numbers the three research stages and keeps the Research flow's route", () => {
+    const research = getProjectSidebarItems("p", null).find((group) => group.label === "RESEARCH");
+    expect(research?.items.map((item) => [item.title, "url" in item ? item.url : ""])).toEqual([
+      ["1 · Research flow", "/projects/p/experiments"],
+      ["2 · Experiments", "/projects/p/experiment-runs"],
+      ["3 · Writing", "/projects/p/writing"],
+    ]);
   });
 });

@@ -17,6 +17,16 @@ export const WORKSPACE_SECTIONS: Record<string, { title: string; description: st
     title: "Research flow",
     description: "Start a research run from a topic and follow it stage by stage, up to the hypotheses.",
   },
+  "experiment-runs": {
+    title: "Experiments",
+    description:
+      "Pick one hypothesis of a finished research run and test it in a simulation. Every result says it comes from synthetic data.",
+  },
+  writing: {
+    title: "Writing",
+    description:
+      "Turn a finished research run into a cited proposal or literature review, with its experiment results.",
+  },
   members: {
     title: "Members",
     description: "See who has access to this workspace and what role they play.",

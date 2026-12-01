@@ -21,6 +21,7 @@ export const GATE_TITLE: Record<GateKind, string> = {
   report: "Check the report",
   publish: "Approve the paper",
   accept: "Accept the hypotheses",
+  plan: "Approve the test plan",
 };
 
 /** A title inside a sentence: only its first letter is lowered, so names like "PI" stay as they are. */

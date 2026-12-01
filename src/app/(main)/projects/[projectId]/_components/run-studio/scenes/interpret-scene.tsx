@@ -1,105 +1,28 @@
 "use client";
 
-import { useRef } from "react";
+import { useContext, useRef } from "react";
 
 import { cn } from "cn";
 import { AlertTriangle, CircleCheck, Flag, X } from "lucide-react";
 import { motion } from "motion/react";
 
 import type { Falsifier, RecordedResult, Verdict } from "@/lib/run-stream/contract";
-import type { FeedItem, InterpretContent } from "@/lib/run-stream/run-state";
+import type { EvidenceRow, FeedItem, InterpretContent } from "@/lib/run-stream/run-state";
 import { signed } from "@/lib/run-stream/selectors";
+import type { VerdictTone } from "@/lib/run-stream/verdict-label";
 
-import { wrongSpans } from "../falsify-line";
+import { AXIS, wrongSpans } from "../falsify-line";
 import { DECISION_LABEL, ForkDiagram } from "../fork-diagram";
 import { AgentCursor, VerdictBadge } from "../run-bits";
-import { VERDICT } from "../run-meta";
-import { useReveal } from "../workspace-context";
+import { VERDICT, VERDICT_TONE } from "../run-meta";
+import { useReveal, WorkspaceContext } from "../workspace-context";
+import { IntervalPlot } from "./interval-plot";
 import { Pane, Placeholder, SceneNote } from "./scene-ui";
+import { SimulationOutcome, SimulationResultCard } from "./simulation-results";
 
-/** A point estimate with its 95% range on a shared scale from −4 to +9, over the zone that would prove it wrong. */
-export function IntervalPlot({
-  result,
-  verdict,
-  falsify,
-}: {
-  result: RecordedResult;
-  verdict?: Verdict;
-  falsify?: Falsifier;
-}) {
-  if (result.estimate === null || result.ci_low === null || result.ci_high === null)
-    return (
-      <span className="inline-flex h-5 items-center gap-1 rounded-full bg-rose-500/12 px-2 font-medium text-rose-700 text-xs dark:text-rose-300">
-        <X className="size-3" />
-        No result: the test crashed
-      </span>
-    );
-  const x = (v: number) => 6 + ((v + 4) / 13) * 228;
-  const stroke = verdict ? VERDICT[verdict].stroke : "stroke-blue-600";
-  const fill = verdict ? VERDICT[verdict].fill : "fill-blue-600";
-  const spans = falsify ? wrongSpans(falsify) : [];
-  return (
-    <div className="flex items-center gap-2.5">
-      <svg
-        viewBox="0 0 240 34"
-        className="h-[34px] w-[240px] shrink-0"
-        role="img"
-        aria-label={`${signed(result.estimate)}, range ${signed(result.ci_low)} to ${signed(result.ci_high)}`}
-      >
-        <line x1={6} x2={234} y1={26} y2={26} className="stroke-border" />
-        {spans.map(([a, b]) =>
-          a === b ? (
-            <line key={a} x1={x(a)} x2={x(a)} y1={8} y2={24} className="stroke-rose-500/60" strokeWidth={3} />
-          ) : (
-            <rect
-              key={`${a}-${b}`}
-              x={x(a)}
-              width={x(b) - x(a)}
-              y={8}
-              height={16}
-              rx={2}
-              className="fill-rose-500/12"
-            />
-          ),
-        )}
-        <line x1={x(0)} x2={x(0)} y1={4} y2={30} className="stroke-muted-foreground/60" strokeDasharray="2 2" />
-        <text x={x(0)} y={33} textAnchor="middle" className="fill-muted-foreground font-mono text-[7px]">
-          0
-        </text>
-        <motion.line
-          key={verdict ?? "raw"}
-          x1={x(result.ci_low)}
-          x2={x(result.ci_high)}
-          y1={15}
-          y2={15}
-          className={cn("transition-colors", stroke)}
-          strokeWidth={3}
-          strokeLinecap="round"
-          initial={{ pathLength: 0 }}
-          animate={{ pathLength: 1 }}
-          transition={{ duration: 0.7, ease: [0.16, 1, 0.3, 1] }}
-        />
-        <motion.circle
-          cx={x(result.estimate)}
-          cy={15}
-          r={5}
-          className={cn("stroke-card", fill)}
-          strokeWidth={1.5}
-          initial={{ scale: 0 }}
-          animate={{ scale: 1 }}
-          transition={{ delay: 0.3, type: "spring", stiffness: 500, damping: 20 }}
-          style={{ transformOrigin: `${x(result.estimate)}px 15px` }}
-        />
-      </svg>
-      <span className="whitespace-nowrap font-mono text-xs tabular-nums">
-        {signed(result.estimate)}{" "}
-        <span className="text-muted-foreground">
-          [{signed(result.ci_low)}, {signed(result.ci_high)}]
-        </span>
-      </span>
-    </div>
-  );
-}
+/** A result from an experiment run: its verdict or its numbers say it rests on a simulation. */
+const isSimulated = (row: EvidenceRow) =>
+  [row.scope, row.label, row.result.claim_scope, row.result.data_origin].some(Boolean);
 
 export function InterpretScene({
   data,
@@ -115,6 +38,7 @@ export function InterpretScene({
   live: boolean;
 }) {
   const scene = useRef<HTMLDivElement>(null);
+  const experimentRun = useContext(WorkspaceContext)?.session.kind === "experiment";
   const decideRef = useRef<HTMLDivElement>(null);
   useReveal(decideRef, Boolean(data.recommendation), live);
   const notes = decisions.filter((d) => d.stageKey === stageKey);
@@ -137,6 +61,28 @@ export function InterpretScene({
     target = "recommendation";
   }
   const shownChoice = data.decision?.decision ?? data.recommendation?.recommendation;
+
+  // An experiment run's results rest on a simulation: each one is a card of its own, and no PI decides what is next.
+  if (experimentRun || data.rows.some(isSimulated))
+    return (
+      <div ref={scene} className="relative flex flex-col gap-4">
+        {!data.rows.length && (
+          <Placeholder icon={<Flag className="size-3.5" />}>
+            The estimate, its interval and the verdict are computed by code from the values
+          </Placeholder>
+        )}
+        {data.rows.map((row) => (
+          <SimulationResultCard key={row.hypothesis.id} row={row} />
+        ))}
+        <SimulationOutcome rows={data.rows} />
+        <AgentCursor
+          agent={live ? role : null}
+          container={scene}
+          target={target}
+          version={`${data.rows.length}-${verdicts}`}
+        />
+      </div>
+    );
 
   return (
     <div ref={scene} className="relative flex flex-col gap-4">

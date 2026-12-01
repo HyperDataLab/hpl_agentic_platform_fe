@@ -13,16 +13,20 @@ import { getProjectAccess } from "@/lib/auth/project-access";
 import { ConnectionsSection } from "./data-connections/connections-section";
 import { DatasetDetails } from "./dataset-details";
 import { DatasetsSection } from "./datasets-section";
+import { ExperimentRunsSection } from "./experiment-runs-section";
 import { ExperimentsSection } from "./experiments-section";
 import { MemberDirectory } from "./member-directory";
 import { ProjectFilesSection } from "./project-files-section";
 import { SettingsSection } from "./settings-section";
 import type { WorkspaceProps } from "./workspace-ui";
+import { WritingSection } from "./writing-section";
 
 const screens: Record<string, ComponentType<WorkspaceProps>> = {
   connections: ConnectionsSection,
   datasets: DatasetsSection,
   experiments: ExperimentsSection,
+  "experiment-runs": ExperimentRunsSection,
+  writing: WritingSection,
   members: MemberDirectory,
   settings: SettingsSection,
 };

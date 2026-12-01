@@ -1,7 +1,8 @@
 import { type Draft, produce } from "immer";
 
-import type { Gate, GateKind, RunEvent, RunStage } from "./contract";
+import type { ExperimentPlan, Gate, GateKind, ReviewMode, RunEvent, RunStage } from "./contract";
 import { emptyContent, initialRunState, type RunState, type StageContent } from "./run-state";
+import { isVerdictLabel } from "./verdict-label";
 
 type ContentOf<S extends RunStage> = Extract<StageContent, { stage: S }>;
 
@@ -28,6 +29,28 @@ function upsert<T extends { id: string }>(list: T[], item: T) {
   else list[at] = item;
 }
 
+const REVIEW_MODES: ReviewMode[] = ["auto", "light", "copilot", "full"];
+
+/** Failure codes an experiment run ends with, in words. The code's own detail follows it after a colon. */
+const FAILURE_TEXT: Record<string, string> = {
+  NOT_SIMULABLE: "This hypothesis can't be tested by a simulation.",
+  EXPERIMENT_FAILED: "No version of the experiment produced values, even after it was fixed three times.",
+  SANDBOX_UNAVAILABLE: "The sandbox that runs the experiment code was not available.",
+  LLM_ERROR: "The language model could not be reached.",
+};
+
+/** Why a run stopped, in words: a known failure code becomes a sentence, with its detail kept after it. */
+export function failureText(reason: string | undefined): string | undefined {
+  if (!reason) return reason;
+  const match = /^([A-Z][A-Z_]+)(?::\s*([\s\S]*))?$/.exec(reason.trim());
+  const known = match ? FAILURE_TEXT[match[1]] : undefined;
+  if (!known) return reason;
+  return match?.[2] ? `${known} ${match[2]}` : known;
+}
+
+/** A run a person stopped: by the flag, or by a reason such as `cancelled: plan rejected`. */
+const isCancelled = (reason: string | undefined) => /^cancel/i.test(reason?.trim() ?? "");
+
 function pushFeed(
   state: Draft<RunState>,
   event: RunEvent,
@@ -46,9 +69,10 @@ export function applyRunEvent(previous: RunState, event: RunEvent): RunState {
     if (event.type !== "run.stalled") delete state.stalled;
     switch (event.type) {
       case "run.started":
-        state.mode = event.payload.mode;
-        state.topic = event.payload.topic;
-        state.domains = event.payload.domains;
+        // An experiment run may start without a review mode of its own: it keeps the one it had.
+        if (REVIEW_MODES.includes(event.payload.mode)) state.mode = event.payload.mode;
+        if (typeof event.payload.topic === "string") state.topic = event.payload.topic;
+        state.domains = Array.isArray(event.payload.domains) ? event.payload.domains : [];
         state.dataset = event.payload.dataset;
         state.startedAt = event.ts;
         state.lifecycle = "running";
@@ -59,8 +83,8 @@ export function applyRunEvent(previous: RunState, event: RunEvent): RunState {
       case "run.status":
         state.lifecycle = event.payload.status;
         if (event.payload.status === "failed") {
-          state.failure = event.payload.reason;
-          if (event.payload.stopped) state.stopped = true;
+          state.failure = failureText(event.payload.reason);
+          if (event.payload.stopped || isCancelled(event.payload.reason)) state.stopped = true;
           else delete state.stopped;
           // A run that ended has nothing left to answer.
           state.gate = null;
@@ -92,6 +116,12 @@ export function applyRunEvent(previous: RunState, event: RunEvent): RunState {
           startedAt: event.ts,
         };
         state.currentStageKey = plan.key;
+        const started = state.stages[plan.key].content;
+        if (started.stage === "experiment" && state.pendingHypotheses) {
+          started.hypotheses = state.pendingHypotheses;
+          for (const h of state.pendingHypotheses) started.nodeOrder[h.id] = [];
+          delete state.pendingHypotheses;
+        }
         break;
       }
       case "stage.completed": {
@@ -464,13 +494,24 @@ export function applyRunEvent(previous: RunState, event: RunEvent): RunState {
         const x = content(state, event, "experiment");
         if (!x) break;
         x.planId = event.payload.plan_id;
-        x.plan = event.payload.hypotheses;
+        x.plan = Array.isArray(event.payload.hypotheses) ? event.payload.hypotheses : [];
         x.design = event.payload.design;
+        if (event.payload.plan) x.experimentPlan = event.payload.plan;
+        x.planLocked = true;
+        // An experiment run may name its hypothesis only in the plan: its attempts are drawn under it.
+        if (!x.hypotheses.length && x.plan.length) {
+          x.hypotheses = x.plan;
+          for (const h of x.plan) x.nodeOrder[h.id] ??= [];
+        }
         break;
       }
       case "experiment.hypotheses": {
         const x = content(state, event, "experiment");
-        if (!x) break;
+        // The engine names the hypotheses before it starts the experiment stage.
+        if (!x) {
+          state.pendingHypotheses = event.payload.hypotheses;
+          break;
+        }
         x.hypotheses = event.payload.hypotheses;
         for (const h of event.payload.hypotheses) x.nodeOrder[h.id] ??= [];
         break;
@@ -546,6 +587,8 @@ export function applyRunEvent(previous: RunState, event: RunEvent): RunState {
         if (!row) break;
         row.verdict = event.payload.verdict;
         row.reason = event.payload.reason;
+        if (isVerdictLabel(event.payload.label)) row.label = event.payload.label;
+        if (event.payload.scope) row.scope = event.payload.scope;
         break;
       }
       case "verdict.checked": {
@@ -735,27 +778,36 @@ export function applyRunEvent(previous: RunState, event: RunEvent): RunState {
           selection?: Gate["selection"];
           review?: Gate["review"];
           advice?: Gate["advice"];
+          plan?: ExperimentPlan;
         };
         const raw = payload.gate ?? (payload.gate_id ? payload : null);
         if (raw) {
-          const rawOptions = raw.options ?? [
-            {
-              id: "approve",
-              label: "Approve literature shortlist",
-              description: "Continue reading and synthesizing with the selected papers.",
-              leads_to: "Stage 6: Read and extract knowledge cards",
-              confirm_label: "Approve and continue",
-              recommended: true,
-            },
-          ];
+          const isPlan = raw.kind === "plan";
+          const rawOptions = raw.options ??
+            (isPlan ? PLAN_OPTIONS : null) ?? [
+              {
+                id: "approve",
+                label: "Approve literature shortlist",
+                description: "Continue reading and synthesizing with the selected papers.",
+                leads_to: "Stage 6: Read and extract knowledge cards",
+                confirm_label: "Approve and continue",
+                recommended: true,
+              },
+            ];
           state.gate = {
             id: payload.gate?.id ?? payload.gate_id ?? "gate-1",
             kind: raw.kind ?? "screen",
-            title: raw.title ?? "Review Paper Shortlist",
-            why: raw.why ?? "Screening complete. Shortlist prepared for human review.",
+            title: raw.title ?? (isPlan ? "Approve the test plan" : "Review Paper Shortlist"),
+            why:
+              raw.why ??
+              (isPlan
+                ? "The test plan is locked before any code runs, so it always waits for you."
+                : "Screening complete. Shortlist prepared for human review."),
             summary: Array.isArray(raw.summary)
               ? raw.summary
-              : ["Review and confirm the literature shortlist before moving to knowledge extraction."],
+              : isPlan
+                ? []
+                : ["Review and confirm the literature shortlist before moving to knowledge extraction."],
             options: rawOptions.map((opt) => ({
               id: opt.id,
               label: opt.label ?? opt.id,
@@ -773,7 +825,13 @@ export function applyRunEvent(previous: RunState, event: RunEvent): RunState {
             ...(Array.isArray(raw.selection) ? { selection: raw.selection } : {}),
             ...(raw.review ? { review: raw.review } : {}),
             ...(raw.advice ? { advice: raw.advice } : {}),
+            ...(raw.plan ? { plan: raw.plan } : {}),
           };
+          // The test plan shows on the experiment screen while it waits for approval.
+          if (raw.plan) {
+            const x = content(state, event, "experiment") ?? latest(state, "experiment");
+            if (x && !x.planLocked) x.experimentPlan = raw.plan;
+          }
         }
         break;
       }
@@ -794,13 +852,12 @@ export function applyRunEvent(previous: RunState, event: RunEvent): RunState {
           break;
         }
         state.gate = null;
+        // The run goes on once the stop is answered, even before the engine says so.
+        if (state.lifecycle === "awaiting_review") state.lifecycle = "running";
         const answerNote = payload.answer?.note ?? payload.note ?? undefined;
         const answerDropped = payload.answer?.dropped ?? payload.dropped ?? [];
-        const summary =
-          payload.summary ??
-          (payload.option_id === "approve" || payload.answer?.option_id === "approve"
-            ? "Approved shortlist."
-            : "Gate resolved.");
+        const optionId = payload.answer?.option_id ?? payload.option_id;
+        const summary = payload.summary ?? resolvedText(kind, optionId);
         const item = {
           seq: event.seq,
           actor: "you" as const,
@@ -831,6 +888,33 @@ export function applyRunEvent(previous: RunState, event: RunEvent): RunState {
     const own = event.stage_key ? state.stages[event.stage_key] : undefined;
     if (own && !event.type.startsWith("gate.") && event.type !== "stage.completed") own.workedUntil = event.ts;
   });
+}
+
+/** The two answers a test plan takes, when the backend sent none. */
+const PLAN_OPTIONS: Gate["options"] = [
+  {
+    id: "approve",
+    label: "Approve the plan",
+    description: "Lock the plan and let the model write the experiment.",
+    leads_to: "The experiment runs in the sandbox",
+    confirm_label: "Approve and run",
+    recommended: true,
+  },
+  {
+    id: "reject",
+    label: "Reject the plan",
+    description: "Nothing runs. The experiment run ends here.",
+    leads_to: "The run is stopped",
+    confirm_label: "Reject the plan",
+  },
+];
+
+/** What an answer at a stop did, when the backend sent no summary of it. */
+function resolvedText(kind: GateKind, optionId: string | undefined) {
+  const approved = optionId === "approve";
+  if (kind === "plan") return approved ? "Approved the test plan." : "Rejected the test plan.";
+  if (kind === "screen" && approved) return "Approved shortlist.";
+  return approved ? "Approved." : "Gate resolved.";
 }
 
 export function decisionText(decision: "proceed" | "refine" | "pivot") {
