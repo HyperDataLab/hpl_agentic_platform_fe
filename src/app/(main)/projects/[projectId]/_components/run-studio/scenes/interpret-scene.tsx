@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef } from "react";
+import { useContext, useRef } from "react";
 
 import { cn } from "cn";
 import { AlertTriangle, CircleCheck, Flag, X } from "lucide-react";
@@ -15,7 +15,7 @@ import { AXIS, wrongSpans } from "../falsify-line";
 import { DECISION_LABEL, ForkDiagram } from "../fork-diagram";
 import { AgentCursor, VerdictBadge } from "../run-bits";
 import { VERDICT, VERDICT_TONE } from "../run-meta";
-import { useReveal } from "../workspace-context";
+import { useReveal, WorkspaceContext } from "../workspace-context";
 import { IntervalPlot } from "./interval-plot";
 import { Pane, Placeholder, SceneNote } from "./scene-ui";
 import { SimulationOutcome, SimulationResultCard } from "./simulation-results";
@@ -38,6 +38,7 @@ export function InterpretScene({
   live: boolean;
 }) {
   const scene = useRef<HTMLDivElement>(null);
+  const experimentRun = useContext(WorkspaceContext)?.session.kind === "experiment";
   const decideRef = useRef<HTMLDivElement>(null);
   useReveal(decideRef, Boolean(data.recommendation), live);
   const notes = decisions.filter((d) => d.stageKey === stageKey);
@@ -62,9 +63,14 @@ export function InterpretScene({
   const shownChoice = data.decision?.decision ?? data.recommendation?.recommendation;
 
   // An experiment run's results rest on a simulation: each one is a card of its own, and no PI decides what is next.
-  if (data.rows.some(isSimulated))
+  if (experimentRun || data.rows.some(isSimulated))
     return (
       <div ref={scene} className="relative flex flex-col gap-4">
+        {!data.rows.length && (
+          <Placeholder icon={<Flag className="size-3.5" />}>
+            The estimate, its interval and the verdict are computed by code from the values
+          </Placeholder>
+        )}
         {data.rows.map((row) => (
           <SimulationResultCard key={row.hypothesis.id} row={row} />
         ))}

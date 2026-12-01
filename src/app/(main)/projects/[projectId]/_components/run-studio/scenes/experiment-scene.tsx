@@ -343,7 +343,7 @@ function Inspector({
   );
 }
 
-const fmt = (v: number | null) => (v === null ? "null" : v.toFixed(1));
+const fmt = (v: number | null) => (v === null ? "null" : String(Number(v.toPrecision(4))));
 
 function PlanPane({
   planId,

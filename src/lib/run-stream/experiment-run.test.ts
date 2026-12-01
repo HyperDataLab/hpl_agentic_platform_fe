@@ -5,7 +5,7 @@ import { toRunStatus } from "@/lib/api/services/fetch-runs";
 import { RunStatus } from "@/types/enums";
 
 import type { RunEvent } from "./contract";
-import { zoneInWords } from "./experiment-plan";
+import { signedValue, zoneInWords } from "./experiment-plan";
 import { EXPERIMENT_PLAN, EXPERIMENT_RUN_ID, experimentRunEvents } from "./fixtures/experiment-run";
 import { applyRunEvent, failureText, replayRunEvents } from "./reducer";
 import type { ExperimentContent, InterpretContent } from "./run-state";
@@ -111,6 +111,10 @@ describe("how an experiment run ends", () => {
 });
 
 describe("stage-2 files", () => {
+  it("keeps three figures of a small effect", () => {
+    expect([0.034, -10.7, 0, -0.00012].map(signedValue)).toEqual(["+0.0340", "−10.7", "0", "−0.000120"]);
+  });
+
   it("puts the falsification zone in words that match the verdict rule", () => {
     expect(zoneInWords([0, null], "s")).toMatch(/at or above 0 s/);
     expect(zoneInWords([null, 0])).toMatch(/at or below 0/);

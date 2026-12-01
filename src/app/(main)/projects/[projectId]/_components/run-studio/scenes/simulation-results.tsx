@@ -9,9 +9,9 @@ import { ArrowLeft, Info, PenLine, RefreshCw } from "lucide-react";
 import { motion } from "motion/react";
 
 import { Button } from "@/components/ui/button";
+import { signedValue } from "@/lib/run-stream/experiment-plan";
 import type { EvidenceRow } from "@/lib/run-stream/run-state";
 import { useRunStudio } from "@/lib/run-stream/run-store";
-import { signed } from "@/lib/run-stream/selectors";
 import { verdictDisplay } from "@/lib/run-stream/verdict-label";
 
 import { SimulationLabel } from "../plan-details";
@@ -34,7 +34,9 @@ function Stat({ label, value, hint }: { label: string; value: React.ReactNode; h
 /** One hypothesis's result from a simulation: the estimate, its 95% interval, the seeds and the honest verdict. */
 export function SimulationResultCard({ row }: { row: EvidenceRow }) {
   const { hypothesis, result } = row;
-  const shown = verdictDisplay(row.verdict, row.label, row.scope ?? "simulation");
+  // Nothing is said about the verdict until it is written.
+  const shown =
+    row.verdict || row.label ? verdictDisplay(row.verdict, row.label, row.scope ?? "simulation") : undefined;
   const level = Math.round((result.ci_level ?? 0.95) * 100);
   const hasValue = result.estimate !== null && result.ci_low !== null && result.ci_high !== null;
   const unit = hypothesis.falsify?.unit;
@@ -70,7 +72,7 @@ export function SimulationResultCard({ row }: { row: EvidenceRow }) {
       <div className="grid grid-cols-2 gap-px overflow-hidden rounded-lg bg-border sm:grid-cols-4">
         <Stat
           label="Estimate"
-          value={result.estimate === null ? "none" : signed(result.estimate)}
+          value={result.estimate === null ? "none" : signedValue(result.estimate)}
           hint={unit ? `treatment − baseline, ${unit}` : "treatment − baseline"}
         />
         <Stat
@@ -78,7 +80,7 @@ export function SimulationResultCard({ row }: { row: EvidenceRow }) {
           value={
             result.ci_low === null || result.ci_high === null
               ? "none"
-              : `[${signed(result.ci_low)}, ${signed(result.ci_high)}]`
+              : `[${signedValue(result.ci_low)}, ${signedValue(result.ci_high)}]`
           }
         />
         <Stat
@@ -89,7 +91,7 @@ export function SimulationResultCard({ row }: { row: EvidenceRow }) {
         <Stat label="Data" value={ORIGIN[result.data_origin ?? "synthetic"] ?? result.data_origin} />
       </div>
       {hasValue && (
-        <IntervalPlot result={result} verdict={row.verdict} tone={shown?.tone} falsify={hypothesis.falsify} />
+        <IntervalPlot result={result} verdict={row.verdict} tone={shown?.tone} falsify={hypothesis.falsify} fit />
       )}
       {row.reason && <p className="text-sm leading-relaxed">{row.reason}</p>}
       {hypothesis.falsify?.text && (
@@ -109,8 +111,9 @@ export function SimulationOutcome({ rows }: { rows: EvidenceRow[] }) {
   const workspace = useContext(WorkspaceContext);
   const closeWorkspace = useRunStudio((s) => s.closeWorkspace);
   const router = useRouter();
+  // The way on is offered once every result has its verdict.
+  if (!rows.length || rows.some((r) => !r.verdict && !r.label)) return null;
   const labels = rows.map((r) => verdictDisplay(r.verdict, r.label, r.scope ?? "simulation")?.label);
-  if (!rows.length || labels.some((l) => !l)) return null;
   const projectId = workspace?.session.projectId;
   const go = (section: string) => {
     closeWorkspace();

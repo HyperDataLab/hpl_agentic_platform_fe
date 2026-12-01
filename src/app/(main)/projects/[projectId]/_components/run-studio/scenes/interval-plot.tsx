@@ -5,7 +5,8 @@ import { X } from "lucide-react";
 import { motion } from "motion/react";
 
 import type { Falsifier, RecordedResult, Verdict } from "@/lib/run-stream/contract";
-import { signed } from "@/lib/run-stream/selectors";
+import { signedValue } from "@/lib/run-stream/experiment-plan";
+import { signed as oneDecimal } from "@/lib/run-stream/selectors";
 import type { VerdictTone } from "@/lib/run-stream/verdict-label";
 
 import { AXIS, wrongSpans } from "../falsify-line";
@@ -13,15 +14,15 @@ import { VERDICT, VERDICT_TONE } from "../run-meta";
 
 /**
  * The axis a result is drawn on: the shared scale from −4 to +9 when the result, zero and the zone fit in it, otherwise
- * one fitted around them with a margin.
+ * one fitted around them with a margin. `fit` always fits it, for a result in a unit of its own.
  */
-export function resultAxis(result: RecordedResult, falsify?: Falsifier): [number, number] {
+export function resultAxis(result: RecordedResult, falsify?: Falsifier, fit = false): [number, number] {
   const ends = [result.estimate, result.ci_low, result.ci_high, 0, ...(falsify?.zone ?? [])].filter(
     (v): v is number => typeof v === "number" && Number.isFinite(v),
   );
   const lo = Math.min(...ends);
   const hi = Math.max(...ends);
-  if (lo >= AXIS[0] && hi <= AXIS[1]) return AXIS;
+  if (!fit && lo >= AXIS[0] && hi <= AXIS[1]) return AXIS;
   const pad = (hi - lo) * 0.12 || 1;
   return [lo - pad, hi + pad];
 }
@@ -32,12 +33,15 @@ export function IntervalPlot({
   verdict,
   tone,
   falsify,
+  fit = false,
 }: {
   result: RecordedResult;
   verdict?: Verdict;
   /** Colours the result by what its label means, for a verdict shown by its label. */
   tone?: VerdictTone;
   falsify?: Falsifier;
+  /** A simulation's result, in the unit its plan measures: the axis is fitted and values keep three figures. */
+  fit?: boolean;
 }) {
   if (result.estimate === null || result.ci_low === null || result.ci_high === null)
     return (
@@ -46,7 +50,8 @@ export function IntervalPlot({
         No result: the test crashed
       </span>
     );
-  const axis = resultAxis(result, falsify);
+  const axis = resultAxis(result, falsify, fit);
+  const signed = fit ? signedValue : oneDecimal;
   const x = (v: number) => 6 + ((v - axis[0]) / (axis[1] - axis[0])) * 228;
   const colours = tone ? VERDICT_TONE[tone] : verdict ? VERDICT[verdict] : null;
   const stroke = colours?.stroke ?? "stroke-blue-600";

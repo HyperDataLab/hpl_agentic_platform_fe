@@ -1,5 +1,16 @@
 import type { ExperimentPlan } from "./contract";
 
+/**
+ * A signed value with three significant figures, for results in whatever unit a plan measures: 0.034 reads +0.0340,
+ * −10.7 reads −10.7. `signed` rounds to one decimal, which suits scores but hides small effects.
+ */
+export function signedValue(v: number): string {
+  if (v === 0) return "0";
+  const abs = Math.abs(v);
+  const text = abs >= 1000 ? Math.round(abs).toLocaleString("en-US") : abs.toPrecision(3);
+  return `${v > 0 ? "+" : "−"}${text}`;
+}
+
 const num = (v: number, unit?: string) => `${Number(v.toPrecision(4))}${unit ? ` ${unit}` : ""}`;
 
 /** What the plan predicts, in words: the sign of treatment − baseline. */
