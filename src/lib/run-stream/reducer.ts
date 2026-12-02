@@ -48,6 +48,24 @@ export function failureText(reason: string | undefined): string | undefined {
   return match?.[2] ? `${known} ${match[2]}` : known;
 }
 
+/** Pause reasons the engine sets itself, in words. A person's pause has the reason `user` (or none). */
+const PAUSE_TEXT: Record<string, string> = {
+  LITERATURE_RATE_LIMITED:
+    "The literature sources hit their rate limits, so no papers came back. Add another account in Settings › Literature sources, or wait, then resume: the search starts again.",
+};
+
+/** Why the engine paused a run, in words; undefined for a person's own pause. */
+export function pauseText(reason: string | undefined): string | undefined {
+  const text = reason?.trim();
+  if (!text || text === "user") return undefined;
+  const match = /^([A-Z][A-Z_]+)(?::\s*([\s\S]*))?$/.exec(text);
+  if (!match) return text;
+  const known = PAUSE_TEXT[match[1]];
+  if (!known) return text;
+  const when = match[2] ? /first account frees up at ([^.]+UTC)/.exec(match[2])?.[1] : undefined;
+  return when ? `${known} The first account frees up at ${when}.` : known;
+}
+
 /** A run a person stopped: by the flag, or by a reason such as `cancelled: plan rejected`. */
 const isCancelled = (reason: string | undefined) => /^cancel/i.test(reason?.trim() ?? "");
 
@@ -82,6 +100,11 @@ export function applyRunEvent(previous: RunState, event: RunEvent): RunState {
         break;
       case "run.status":
         state.lifecycle = event.payload.status;
+        if (event.payload.status === "paused") {
+          const why = pauseText(event.payload.reason);
+          if (why) state.pauseReason = why;
+          else delete state.pauseReason;
+        } else delete state.pauseReason;
         if (event.payload.status === "failed") {
           state.failure = failureText(event.payload.reason);
           if (event.payload.stopped || isCancelled(event.payload.reason)) state.stopped = true;

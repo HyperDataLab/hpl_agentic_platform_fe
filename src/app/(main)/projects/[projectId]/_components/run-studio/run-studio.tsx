@@ -368,7 +368,7 @@ export function LiveRunCard({ session, onOpen }: { session: RunSession; onOpen(f
             </b>
             <span className="text-muted-foreground text-xs">
               {state.lifecycle === "paused"
-                ? "Paused by you."
+                ? (state.pauseReason ?? "Paused by you.")
                 : next
                   ? `Next stop for you: ${inSentence(GATE_TITLE[next.gate])}.`
                   : state.mode === "auto"
