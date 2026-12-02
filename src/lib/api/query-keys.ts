@@ -82,3 +82,6 @@ export const writingKeys = {
   draft: (projectId: string, writingId: string) =>
     ["projects", "detail", projectId, "writings", writingId, "draft.md"] as const,
 };
+export const sourceSettingsKeys = {
+  all: ["settings", "sources"] as const,
+};

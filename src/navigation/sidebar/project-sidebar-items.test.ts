@@ -15,7 +15,7 @@ describe("project settings navigation", () => {
     expect(items.some((item) => item.id === "project-settings")).toBe(visible);
   });
 
-  it("shows only what the i2h-worker serves, and the language model settings", () => {
+  it("shows only what the i2h-worker serves, and the language model and source settings", () => {
     const items = getProjectSidebarItems("p", ProjectRole.ProjectManager).flatMap((group) => group.items);
     expect(items.map((item) => item.id)).toEqual([
       "project-overview",
@@ -23,8 +23,10 @@ describe("project settings navigation", () => {
       "project-experiment-runs",
       "project-writing",
       "llm-settings",
+      "source-settings",
     ]);
     expect(items.find((item) => item.id === "llm-settings")).toMatchObject({ url: "/settings" });
+    expect(items.find((item) => item.id === "source-settings")).toMatchObject({ url: "/settings/sources" });
   });
 
   it("numbers the three research stages and keeps the Research flow's route", () => {
