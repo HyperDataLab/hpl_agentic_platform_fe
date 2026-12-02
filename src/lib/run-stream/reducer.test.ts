@@ -380,3 +380,26 @@ describe("mock stages after the hypotheses", () => {
     expect(Boolean(replayRunEvents("run", events).stages.data)).toBe(SHOW_DATA_STAGE);
   });
 });
+
+describe("engine pauses", () => {
+  it("explains a pause for rate-limited sources and clears it on resume", () => {
+    let state = initialRunState("run-1");
+    state = applyRunEvent(
+      state,
+      event("run.status", {
+        status: "paused",
+        reason:
+          "LITERATURE_RATE_LIMITED: no papers were retrieved because the sources hit their rate limits (openalex). The first account frees up at 2026-12-03 00:00 UTC. Add another account.",
+      }),
+    );
+    expect(state.pauseReason).toContain("Settings › Literature sources");
+    expect(state.pauseReason).toContain("2026-12-03 00:00 UTC");
+    state = applyRunEvent(state, event("run.status", { status: "running" }));
+    expect(state.pauseReason).toBeUndefined();
+  });
+
+  it("keeps a person's own pause plain", () => {
+    const state = applyRunEvent(initialRunState("run-1"), event("run.status", { status: "paused", reason: "user" }));
+    expect(state.pauseReason).toBeUndefined();
+  });
+});

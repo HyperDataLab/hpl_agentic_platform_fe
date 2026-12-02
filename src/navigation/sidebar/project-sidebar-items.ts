@@ -1,4 +1,5 @@
 import {
+  BookOpen,
   Cpu,
   Database,
   FileText,
@@ -54,12 +55,19 @@ export function getProjectSidebarItems(
   const baseUrl = `/projects/${projectId}`;
   // The 9router endpoint, key and models runs use: kept in this browser, for every project.
   const languageModel = { id: "llm-settings", title: "Language model", url: "/settings", icon: Cpu };
+  // The API keys and emails of the literature sources, kept by the worker for every run.
+  const literatureSources = {
+    id: "source-settings",
+    title: "Literature sources",
+    url: "/settings/sources",
+    icon: BookOpen,
+  };
 
   if (!platformSections) {
     return [
       { id: 1, items: [{ id: "project-overview", title: "Overview", url: baseUrl, icon: LayoutDashboard }] },
       { id: 2, label: "RESEARCH", items: researchStages(baseUrl) },
-      { id: 4, label: "SETTINGS", items: [languageModel] },
+      { id: 4, label: "SETTINGS", items: [languageModel, literatureSources] },
     ];
   }
 
@@ -98,6 +106,7 @@ export function getProjectSidebarItems(
           ? [{ id: "project-settings", title: "Settings", url: `${baseUrl}/settings`, icon: Settings }]
           : [{ id: "project-members", title: "Members", url: `${baseUrl}/members`, icon: Users }]),
         languageModel,
+        literatureSources,
       ],
     },
   ];

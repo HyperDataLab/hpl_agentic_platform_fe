@@ -330,6 +330,8 @@ export interface RunState {
   paperTitle?: string;
   /** Why the run stopped, once it failed. */
   failure?: string;
+  /** Why the engine paused the run itself (not a person's pause), e.g. every literature source rate limited. */
+  pauseReason?: string;
   /** The run ended because a person stopped it. */
   stopped?: boolean;
   /** The engine has been quiet this long, in minutes; cleared by the next thing it does. */
