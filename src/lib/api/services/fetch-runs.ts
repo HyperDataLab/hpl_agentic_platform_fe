@@ -186,10 +186,14 @@ export interface PiConsultation {
 /** The worker's answer when it no longer has the person's key (after an engine restart). */
 export const LLM_KEY_REQUIRED = "LLM_KEY_REQUIRED";
 
-/** A run's short label: `RUN-6566` for `run-65660351-…`, `EXT-C7DE` for an uploaded `run-ext-c7de91…`. */
-export const runLabel = (runId: string) => {
+/**
+ * A run's short label: `RUN-6566` for `run-65660351-…`, `EXT-C7DE` for an uploaded `run-ext-c7de91…`. Results uploaded
+ * without a package get a plain `run-…` id, so a caller that knows the run is external passes `external`.
+ */
+export const runLabel = (runId: string, external = false) => {
   const id = runId.replace(/^run-/, "");
-  return id.startsWith("ext-") ? `EXT-${id.slice(4, 8).toUpperCase()}` : `RUN-${id.slice(0, 4).toUpperCase()}`;
+  if (id.startsWith("ext-")) return `EXT-${id.slice(4, 8).toUpperCase()}`;
+  return `${external ? "EXT" : "RUN"}-${id.slice(0, 4).toUpperCase()}`;
 };
 
 const ok = <T>(data: T, total?: number): ApiResult<T> => ({
@@ -252,7 +256,7 @@ export function toRunItem(projectId: string, run: WorkerRun): RunItem {
     domains,
     review_mode: run.review_mode ?? null,
     last_seq: run.last_seq,
-    label: runLabel(run.run_id),
+    label: runLabel(run.run_id, runKind(run) === "external"),
     // The i2h engine sends the run studio's own events (run.started, stage.started, scope.goal, …), not the old
     // Platform's pipeline envelopes, so its runs must not go through the pipeline adapter.
     pipeline_key: null,
