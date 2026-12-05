@@ -6,6 +6,7 @@ import { cn } from "cn";
 import { BookOpen, TextQuote } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type { CardField, KnowledgeCard, ShortlistPaper } from "@/lib/run-stream/contract";
 import type { ReadContent } from "@/lib/run-stream/run-state";
@@ -52,6 +53,36 @@ function FieldQuotes({ quotes, order }: { quotes: string[]; order: number }) {
   );
 }
 
+/** Readable name of where a card's full text came from. */
+const SOURCES: Record<string, string> = {
+  paperlab_model: "the PaperLab paper model",
+  lab_pdf: "the lab's PDF, read by GROBID",
+};
+
+/** "Full text" or "Abstract only": what the card was read from; nothing on runs that do not say. */
+function ScopeBadge({ card }: { card: KnowledgeCard }) {
+  if (!card.evidence_scope) return null;
+  if (card.evidence_scope === "full_text") {
+    const source = card.fulltext_source ? (SOURCES[card.fulltext_source] ?? card.fulltext_source) : "";
+    return (
+      <Badge
+        className="h-4 bg-emerald-500/15 px-1.5 text-[10px] text-emerald-800 dark:text-emerald-300"
+        title={source ? `Read in full text, from ${source}` : "Read in full text"}
+      >
+        Full text
+      </Badge>
+    );
+  }
+  return (
+    <Badge
+      className="h-4 bg-muted px-1.5 text-[10px] text-muted-foreground"
+      title="Read from the abstract only: weaker evidence than a full-text card"
+    >
+      Abstract only
+    </Badge>
+  );
+}
+
 function CardView({ card, index, fresh, wide }: { card: KnowledgeCard; index: number; fresh: boolean; wide: boolean }) {
   const [quoted, setQuoted] = useState(false);
   // Fields backed by the abstract's own words; cards from before quotes existed have none.
@@ -72,6 +103,7 @@ function CardView({ card, index, fresh, wide }: { card: KnowledgeCard; index: nu
       <header className="flex items-center gap-2 border-b bg-muted/50 px-3 py-2">
         <BookOpen className="size-3.5 shrink-0 text-muted-foreground" />
         <b className="truncate font-semibold text-xs">{card.citation}</b>
+        <ScopeBadge card={card} />
         <span className="ml-auto shrink-0 text-[11px] text-muted-foreground tabular-nums">
           Card {String(index + 1).padStart(2, "0")}
         </span>
@@ -94,7 +126,7 @@ function CardView({ card, index, fresh, wide }: { card: KnowledgeCard; index: nu
       >
         {FIELDS.map(({ key, label }, i) => {
           const value = card[key];
-          // Cards are read from abstracts; a field the abstract does not support stays empty.
+          // A field the text read (abstract or full text) does not support stays empty.
           const limit = key === "limitations" && Boolean(value);
           return (
             <motion.div
@@ -119,7 +151,7 @@ function CardView({ card, index, fresh, wide }: { card: KnowledgeCard; index: nu
                   !value && "text-muted-foreground/70 italic",
                 )}
               >
-                {value || "Not in the abstract"}
+                {value || (card.evidence_scope === "full_text" ? "Not in the paper" : "Not in the abstract")}
                 <AnimatePresence initial={false}>
                   {quoted && value && quotes[key]?.length ? (
                     <FieldQuotes key="quotes" quotes={quotes[key] ?? []} order={backed.indexOf(key)} />

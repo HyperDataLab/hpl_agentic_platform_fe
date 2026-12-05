@@ -359,6 +359,10 @@ export interface KnowledgeCard {
    * before quotes existed and on the scripted run.
    */
   quotes?: Partial<Record<CardField, string[]>>;
+  /** What the card was read from: the paper's full text or its abstract only. Missing on older runs. */
+  evidence_scope?: "full_text" | "abstract" | null;
+  /** Where the full text came from, such as `paperlab_model` or `lab_pdf`; set when the engine sends it. */
+  fulltext_source?: string | null;
 }
 
 export interface Cluster {

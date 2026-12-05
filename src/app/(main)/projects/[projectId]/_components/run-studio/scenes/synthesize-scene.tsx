@@ -176,6 +176,14 @@ function TensionView({
   );
 }
 
+/** "3 of 6 cards read in full text; 3 from abstracts only", or null when no card says what it was read from. */
+export function evidenceLine(cards: readonly KnowledgeCard[]): string | null {
+  if (!cards.some((c) => c.evidence_scope)) return null;
+  const full = cards.filter((c) => c.evidence_scope === "full_text").length;
+  const abstract = cards.length - full;
+  return `${full} of ${cards.length} cards read in full text; ${abstract} from abstracts only`;
+}
+
 export function SynthesizeScene({
   data,
   cards,
@@ -322,7 +330,7 @@ export function SynthesizeScene({
       </LayoutGroup>
 
       {data.overview ? (
-        <Pane title="The field at a glance" aside="written from all the cards">
+        <Pane title="The field at a glance" aside={evidenceLine(cards) ?? "written from all the cards"}>
           <p data-cursor="overview" className="font-(family-name:--font-lora) max-w-[90ch] text-[15px] leading-relaxed">
             <TypeText text={data.overview} live={live} speed={160} />
           </p>
