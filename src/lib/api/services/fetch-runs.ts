@@ -1,4 +1,4 @@
-import { toLlmPayload } from "@/lib/llm/settings";
+import { explainNoLlm, toLlmPayload, withoutPersonalKey } from "@/lib/llm/settings";
 import type { Charter, GateAnswer, IntentKind, ReviewMode, RunInput } from "@/lib/run-stream/contract";
 import { ApiError, type ApiResult } from "@/types/api";
 import { RunStatus } from "@/types/enums";
@@ -38,7 +38,8 @@ export interface CreateRunRequest {
   case?: RunCase;
   review_mode: ReviewMode;
   budget_usd?: number;
-  llm: {
+  /** Left out when the person has no key of their own: the worker then uses the lab's shared 9router. */
+  llm?: {
     base_url: string;
     api_key: string;
     model: string;
@@ -291,7 +292,7 @@ export function toRunCase(input: RunInput): RunCase | null {
   };
 }
 
-/** The body of a start: the run studio's input, the language model and the sources. */
+/** The body of a start: the run studio's input, the language model (if the person has their own) and the sources. */
 export function toCreateRunRequest(
   input: RunInput,
   mode: ReviewMode,
@@ -307,7 +308,7 @@ export function toCreateRunRequest(
     ...(runCase ? { case: runCase } : {}),
     review_mode: mode,
     ...(budgetUsd ? { budget_usd: budgetUsd } : {}),
-    llm,
+    ...(llm ? { llm } : {}),
     ...(chosen.length ? { sources: Object.fromEntries(chosen) as RunSources } : {}),
   };
 }
@@ -341,7 +342,8 @@ export const fetchRuns = {
   getState,
   /** Starts a run on the worker, which also adds it to the project's run list. */
   create: async (projectId: string, data: CreateRunRequest, createdBy: string): Promise<RunDetailResponse> => {
-    const response = await apiService.post<{ run_id: string; status: string }>(`${projectPath(projectId)}/runs`, data);
+    const sent = apiService.post<{ run_id: string; status: string }>(`${projectPath(projectId)}/runs`, data);
+    const response = await (data.llm ? sent : withoutPersonalKey(sent));
     const now = new Date().toISOString();
     return ok(
       toRunItem(projectId, {
@@ -364,12 +366,12 @@ export const fetchRuns = {
   stop: (projectId: string, runId: string) => control(projectId, runId, "cancel"),
   abandon: (projectId: string, runId: string) => control(projectId, runId, "cancel"),
   pause: (projectId: string, runId: string) => control(projectId, runId, "pause"),
-  /** The worker never stores the key, so resuming sends the language model again. */
+  /** The worker never stores a personal key, so resuming sends it again; without one the shared 9router is used. */
   resume: (projectId: string, runId: string, llm: CreateRunRequest["llm"]) =>
-    control(projectId, runId, "resume", { llm }),
+    llm ? control(projectId, runId, "resume", { llm }) : withoutPersonalKey(control(projectId, runId, "resume")),
   /** Picks a failed run up again from its last checkpoint. */
   rerunStage: (projectId: string, runId: string, _stageRunId: string, llm: CreateRunRequest["llm"]) =>
-    control(projectId, runId, "resume", { llm }),
+    llm ? control(projectId, runId, "resume", { llm }) : withoutPersonalKey(control(projectId, runId, "resume")),
   raiseBudget: async (_projectId: string, _runId: string, _tokenBudget: number): Promise<RunDetailResponse> => {
     throw notSupported("Raising a run's budget");
   },
@@ -388,7 +390,8 @@ export const fetchRuns = {
   },
   /**
    * Answers a gate. After an engine restart the worker no longer has the key and answers 503 `LLM_KEY_REQUIRED`: the
-   * answer then goes again with the language model from Settings. The key is not sent when it isn't needed.
+   * answer then goes again with the person's own key from Settings. The key is not sent when it isn't needed, and
+   * without a personal key there is nothing more to send: the worker already tried the lab's shared 9router.
    */
   answerGate: async (projectId: string, runId: string, gateId: string, answer: GateAnswer) => {
     const path = `${runPath(projectId, runId)}/gates/${encodeURIComponent(gateId)}`;
@@ -400,7 +403,9 @@ export const fetchRuns = {
       response = await send();
     } catch (error) {
       if (!(error instanceof ApiError && error.code === LLM_KEY_REQUIRED)) throw error;
-      response = await send({ llm: toLlmPayload() });
+      const llm = toLlmPayload();
+      if (!llm) throw explainNoLlm(error);
+      response = await send({ llm });
     }
     return ok({ gate_id: response.data?.gate_id ?? gateId, resolved_seq: response.data?.resolved_seq ?? 0 });
   },

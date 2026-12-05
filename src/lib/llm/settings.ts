@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { ApiError } from "@/types/api";
+
 /** The agents of the hypothesis stage that can each use their own model. */
 export const LLM_ROLES = ["theorist", "methodologist", "skeptic", "judge"] as const;
 export type LlmRole = (typeof LLM_ROLES)[number];
@@ -128,11 +130,14 @@ export function resetLlmSettings(): void {
   store?.removeItem(KEY_KEY);
 }
 
-/** The `llm` body of a start or resume. Throws when there is no key to send. */
-export function toLlmPayload(settings: LlmSettings = getLlmSettings()): LlmPayload {
-  validateLlmSettings(settings);
+/**
+ * The `llm` body of a start or resume, built from the personal settings in this browser. Without a personal key it is
+ * `undefined`: the request then goes without `llm` and the worker uses the lab's shared 9router.
+ */
+export function toLlmPayload(settings: LlmSettings = getLlmSettings()): LlmPayload | undefined {
   const key = settings.key?.trim();
-  if (!key) throw new LlmSettingsError("Add your 9router key in Settings before starting or resuming a run.");
+  if (!key) return undefined;
+  validateLlmSettings(settings);
   const roles = cleanRoles(settings.roleModels);
   return {
     base_url: settings.baseUrl.trim().replace(/\/+$/, ""),
@@ -140,6 +145,51 @@ export function toLlmPayload(settings: LlmSettings = getLlmSettings()): LlmPaylo
     model: settings.model.trim(),
     ...(Object.keys(roles).length ? { role_models: roles } : {}),
   };
+}
+
+/** Where a run's language model comes from: the person's own key, the lab's shared 9router, or nowhere yet. */
+export type LlmSource = "personal" | "shared" | "none";
+
+/** The lab's shared setting as far as the choice goes: only a saved and enabled one counts. */
+export interface SharedLlmState {
+  configured: boolean;
+  enabled: boolean;
+}
+
+/** A personal key wins; else the shared setting when it is saved and on; else there is none. */
+export function llmSource(hasPersonalKey: boolean, shared: SharedLlmState | null | undefined): LlmSource {
+  if (hasPersonalKey) return "personal";
+  if (shared?.configured && shared.enabled) return "shared";
+  return "none";
+}
+
+/** What a person is told when a run has no language model to use. */
+export const NO_LLM_MESSAGE =
+  "No language model yet. Add your own 9router key, or set up the lab's shared 9router, in Settings → Language model.";
+
+/** The worker's answers to a request that had no language model to use (gates and resumes; narration). */
+const NO_LLM_CODES = new Set(["LLM_KEY_REQUIRED", "LLM_REQUIRED"]);
+
+/** Whether a worker error means there was no language model to use. */
+export function isNoLlmError(error: unknown): boolean {
+  const code = typeof error === "object" && error !== null ? (error as { code?: unknown }).code : undefined;
+  return typeof code === "string" && NO_LLM_CODES.has(code.toUpperCase());
+}
+
+/** The same error, told in the app's words: where to add a key or turn the shared one on. */
+export function explainNoLlm(error: unknown): unknown {
+  if (!isNoLlmError(error)) return error;
+  if (error instanceof ApiError) return new ApiError(error.status, error.code, NO_LLM_MESSAGE);
+  return new LlmSettingsError(NO_LLM_MESSAGE);
+}
+
+/** Awaits a request sent without a personal key, so a "no language model" answer says what to do. */
+export async function withoutPersonalKey<T>(request: Promise<T>): Promise<T> {
+  try {
+    return await request;
+  } catch (error) {
+    throw explainNoLlm(error);
+  }
 }
 
 /** A key as it may be shown: its last four characters. */

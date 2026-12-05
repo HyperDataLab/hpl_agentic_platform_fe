@@ -145,9 +145,14 @@ const listSchema = z.object({ writings: z.array(writingSchema) }).passthrough();
 const eventsSchema = z.object({ events: z.array(eventSchema), last_seq: z.number() }).passthrough();
 const issuesSchema = z.object({ issues: z.array(issueSchema) }).passthrough();
 
-/** The `llm` of a writer call: the app's model settings without the run's role models. Throws without a key. */
+/**
+ * The `llm` of a writer call: the person's own model settings without the run's role models. `undefined` without a
+ * personal key: the writer then uses the lab's shared 9router.
+ */
 export function writerLlm(): CreateWritingRequest["llm"] {
-  const { base_url, api_key, model } = toLlmPayload();
+  const llm = toLlmPayload();
+  if (!llm) return undefined;
+  const { base_url, api_key, model } = llm;
   return { base_url, api_key, model };
 }
 
@@ -240,7 +245,8 @@ export async function listWritings(
   return body.writings as unknown as Writing[];
 }
 
-export async function createWriting(projectId: string, body: CreateWritingRequest): Promise<Writing> {
+export async function createWriting(projectId: string, { llm, ...rest }: CreateWritingRequest): Promise<Writing> {
+  const body = llm ? { ...rest, llm } : rest;
   return (await json(await send(base(projectId), { method: "POST", body }), writingSchema)) as unknown as Writing;
 }
 
@@ -293,7 +299,7 @@ export async function downloadWritingFile(
 }
 
 export async function resumeWriting(projectId: string, writingId: string, llm = writerLlm()): Promise<unknown> {
-  return (await send(`${one(projectId, writingId)}/resume`, { method: "POST", body: { llm } }))
+  return (await send(`${one(projectId, writingId)}/resume`, { method: "POST", body: llm ? { llm } : {} }))
     .json()
     .catch(() => null);
 }

@@ -157,7 +157,7 @@ export class ApiRun implements RunCommands {
     fetchRuns.pause(this.projectId, this.runId).catch(showError);
   }
 
-  /** The worker keeps no key, so the language model from Settings goes with the resume. */
+  /** The worker keeps no personal key, so it goes with the resume; without one the worker uses the shared 9router. */
   resume() {
     try {
       fetchRuns.resume(this.projectId, this.runId, toLlmPayload()).catch(showError);

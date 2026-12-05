@@ -1,4 +1,4 @@
-import { type LlmPayload, toLlmPayload } from "@/lib/llm/settings";
+import { type LlmPayload, toLlmPayload, withoutPersonalKey } from "@/lib/llm/settings";
 import type { VerdictLabel } from "@/lib/run-stream/contract";
 import { isVerdictLabel } from "@/lib/run-stream/verdict-label";
 
@@ -91,14 +91,22 @@ export const fetchExperiments = {
   result: async (projectId: string, runId: string, signal?: AbortSignal) =>
     toExperimentResult(await artifact(projectId, runId, "stage-12/result.json", signal)),
   /**
-   * Plans an experiment for one hypothesis of a completed research run. The language model goes with it, as with a run
-   * start, and is never stored by the worker.
+   * Plans an experiment for one hypothesis of a completed research run. The person's own language model goes with it,
+   * as with a run start, and is never stored by the worker; without one the worker uses the lab's shared 9router.
    */
-  create: async (projectId: string, researchRunId: string, hypothesisId: string, llm: LlmPayload = toLlmPayload()) =>
-    (
-      await apiService.post<{ run_id: string; status: string }>(`${runPath(projectId, researchRunId)}/experiments`, {
+  create: async (
+    projectId: string,
+    researchRunId: string,
+    hypothesisId: string,
+    llm: LlmPayload | undefined = toLlmPayload(),
+  ) => {
+    const sent = apiService.post<{ run_id: string; status: string }>(
+      `${runPath(projectId, researchRunId)}/experiments`,
+      {
         hypothesis_id: hypothesisId,
-        llm,
-      })
-    ).data,
+        ...(llm ? { llm } : {}),
+      },
+    );
+    return (await (llm ? sent : withoutPersonalKey(sent))).data;
+  },
 };

@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../request", () => ({ authHeaders: async () => ({ Authorization: "Bearer t" }) }));
-vi.mock("@/lib/llm/settings", () => ({
-  toLlmPayload: () => ({ base_url: "https://r/v1", api_key: "sk", model: "m", role_models: { judge: "j" } }),
+const personal = vi.hoisted(() => ({
+  llm: { base_url: "https://r/v1", api_key: "sk", model: "m", role_models: { judge: "j" } } as object | undefined,
 }));
+vi.mock("@/lib/llm/settings", () => ({ toLlmPayload: () => personal.llm }));
 
 import { ApiError } from "@/types/api";
 
@@ -127,6 +128,21 @@ describe("writer requests", () => {
 
   it("builds the writer llm without role models", () => {
     expect(writerLlm()).toEqual({ base_url: "https://r/v1", api_key: "sk", model: "m" });
+  });
+
+  it("sends no llm without a personal key, so the writer uses the lab's shared 9router", async () => {
+    const saved = personal.llm;
+    personal.llm = undefined;
+    try {
+      expect(writerLlm()).toBeUndefined();
+      const fetchMock = reply(201, writing);
+      await createWriting("p", { run_id: "r1", llm: writerLlm() });
+      expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({ run_id: "r1" });
+      await resumeWriting("p", "w1");
+      expect(JSON.parse(String(fetchMock.mock.calls[1][1]?.body))).toEqual({});
+    } finally {
+      personal.llm = saved;
+    }
   });
 });
 
