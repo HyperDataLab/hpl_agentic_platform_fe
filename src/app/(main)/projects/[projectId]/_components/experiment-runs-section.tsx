@@ -11,11 +11,13 @@ import { Button } from "@/components/ui/button";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useApiMutation, useApiQuery } from "@/hooks/use-api";
+import { type LlmChoice, useLlmChoice } from "@/hooks/use-shared-llm";
 import { projectKeys } from "@/lib/api/query-keys";
 import { fetchExperiments, type StageHypothesis } from "@/lib/api/services/fetch-experiments";
 import { type RunItem, runLabel, runTitle, toRunItem } from "@/lib/api/services/fetch-runs";
 import { useRunStudio } from "@/lib/run-stream/run-store";
 
+import { LlmChoiceLine, LlmKeyNotice, refuseWithoutLlm } from "./run-studio/llm-choice";
 import { SimulationLabel } from "./run-studio/plan-details";
 import {
   ExperimentResultChip,
@@ -48,6 +50,7 @@ function ResearchRunCard({
   picked,
   onPick,
   canWrite,
+  llm,
   planning,
   onPlan,
 }: {
@@ -56,6 +59,7 @@ function ResearchRunCard({
   picked: Pick | null;
   onPick(pick: Pick): void;
   canWrite: boolean;
+  llm: LlmChoice;
   planning: boolean;
   onPlan(): void;
 }) {
@@ -123,10 +127,13 @@ function ResearchRunCard({
       )}
       {hypotheses.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
-          <span className="text-muted-foreground text-xs">
-            {mine ? `${mine} is picked. You approve its test plan before any code runs.` : "Pick one hypothesis."}
+          <span className="flex min-w-0 flex-col gap-1">
+            <span className="text-muted-foreground text-xs">
+              {mine ? `${mine} is picked. You approve its test plan before any code runs.` : "Pick one hypothesis."}
+            </span>
+            <LlmChoiceLine choice={llm} />
           </span>
-          <Button size="sm" disabled={!canWrite || !mine || planning} onClick={onPlan}>
+          <Button size="sm" disabled={!canWrite || llm.source === "none" || !mine || planning} onClick={onPlan}>
             <FlaskConical />
             {planning && mine ? "Planning…" : "Plan experiment"}
           </Button>
@@ -173,6 +180,7 @@ export function ExperimentRunsSection({ project, canWrite }: WorkspaceProps) {
   const openWorkspace = useRunStudio((s) => s.openWorkspace);
   const [picked, setPicked] = useState<Pick | null>(null);
   const plan = useApiMutation((pick: Pick) => fetchExperiments.create(projectId, pick.runId, pick.hypothesis.id));
+  const llm = useLlmChoice();
 
   const open = (run: RunItem, from?: Element | null) => {
     // An experiment run is never the project's run: the Research flow keeps its own.
@@ -181,7 +189,7 @@ export function ExperimentRunsSection({ project, canWrite }: WorkspaceProps) {
   };
 
   const start = async () => {
-    if (!picked) return;
+    if (!picked || refuseWithoutLlm(llm)) return;
     const created = await perform(() => plan.mutateAsync(picked), `Experiment planned for ${picked.hypothesis.id}.`);
     if (!created) return;
     void queryClient.invalidateQueries({ queryKey: projectKeys.experiments(projectId) });
@@ -221,6 +229,7 @@ export function ExperimentRunsSection({ project, canWrite }: WorkspaceProps) {
           The model writes the code; the numbers and the verdict are computed by code from what the code returns.
         </span>
       </div>
+      <LlmKeyNotice choice={llm} />
       <SectionTitle title="Pick a hypothesis" aside="One hypothesis per experiment" />
       <ListState
         pending={research.isPending}
@@ -237,6 +246,7 @@ export function ExperimentRunsSection({ project, canWrite }: WorkspaceProps) {
           picked={picked}
           onPick={setPicked}
           canWrite={canWrite}
+          llm={llm}
           planning={plan.isPending}
           onPlan={() => void start()}
         />

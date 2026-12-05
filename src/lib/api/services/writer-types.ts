@@ -152,5 +152,6 @@ export interface CreateWritingRequest {
   title?: string;
   /** Default true: run the model review and the issue-guided revision. */
   review?: boolean;
-  llm: { base_url: string; api_key: string; model: string };
+  /** Left out when the person has no key of their own: the writer then uses the lab's shared 9router. */
+  llm?: { base_url: string; api_key: string; model: string };
 }

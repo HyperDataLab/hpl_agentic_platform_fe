@@ -19,7 +19,7 @@ import {
   type NarrationMode,
   type NarrationScript,
 } from "@/lib/api/services/fetch-narration";
-import { getLlmSettings, toLlmPayload } from "@/lib/llm/settings";
+import { explainNoLlm, getLlmSettings, toLlmPayload } from "@/lib/llm/settings";
 import { stepCast, stepDigest } from "@/lib/narration/digest";
 import { getNarrationVoices, type NarrationVoices, saveNarrationVoices } from "@/lib/narration/voices";
 import type { AgentRole } from "@/lib/run-stream/contract";
@@ -186,8 +186,9 @@ export function NarrationPanel({ state, stageKey }: { state: RunState; stageKey:
     }
     setWriting(true);
     try {
-      // The key goes only with this request; a script written before is reused without it.
-      let llm: ReturnType<typeof toLlmPayload> | undefined;
+      // A personal key goes only with this request; without one the worker uses the lab's shared 9router, and a script
+      // written before is reused without either.
+      let llm: ReturnType<typeof toLlmPayload>;
       try {
         llm = toLlmPayload(getLlmSettings());
       } catch {
@@ -203,7 +204,7 @@ export function NarrationPanel({ state, stageKey }: { state: RunState; stageKey:
       // Text first; ElevenLabs is called only when the person turns audio on.
       setScript(made);
     } catch (error) {
-      showError(error, "Could not write the explanation.");
+      showError(explainNoLlm(error), "Could not write the explanation.");
     } finally {
       setWriting(false);
     }

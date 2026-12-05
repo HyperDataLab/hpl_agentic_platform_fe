@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Field, FieldDescription, FieldGroup, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { useSharedLlmQuery } from "@/hooks/use-shared-llm";
 import {
   defaultLlmSettings,
   getLlmSettings,
@@ -16,21 +17,18 @@ import {
   type LlmRole,
   type LlmSettings,
   LlmSettingsError,
+  llmSource,
   maskKey,
   resetLlmSettings,
   saveLlmSettings,
 } from "@/lib/llm/settings";
 
-const ROLE_LABELS: Record<LlmRole, { label: string; line: string }> = {
-  theorist: { label: "Theorist", line: "Drafts the hypotheses." },
-  methodologist: { label: "Methodologist", line: "Says how each one could be tested." },
-  skeptic: { label: "Skeptic", line: "Argues against them in the debate." },
-  judge: { label: "Judge", line: "Scores the debate, picks the survivors and reviews the final set." },
-};
+import { ROLE_LABELS } from "./llm-roles";
 
 /**
- * The language model runs use: a 9router (OpenAI-compatible) endpoint, its key, a default model and, if wanted, a
- * model per agent. Everything stays in this browser; the key goes to the worker only with a start or a resume.
+ * A person's own language model: a 9router (OpenAI-compatible) endpoint, its key, a default model and, if wanted, a
+ * model per agent. Everything stays in this browser; the key goes to the worker only with a start or a resume. With a
+ * key saved here it overrides the lab's shared 9router; without one, the endpoint and models here are not used.
  */
 export function LlmSettingsForm() {
   const id = useId();
@@ -38,7 +36,7 @@ export function LlmSettingsForm() {
   const [savedKey, setSavedKey] = useState<string | undefined>();
   const [key, setKey] = useState("");
   const [showKey, setShowKey] = useState(false);
-  const [error, setError] = useState("");
+  const sharedReady = llmSource(false, useSharedLlmQuery().data) === "shared";
 
   // localStorage is only there in the browser, after the static HTML has hydrated.
   useEffect(() => {
@@ -53,16 +51,15 @@ export function LlmSettingsForm() {
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    setError("");
     try {
       // An empty field keeps the saved key; "Remove key" clears it.
       const next = { ...settings, key: key.trim() || savedKey };
       saveLlmSettings(next);
       setSavedKey(next.key);
       setKey("");
-      toast.success("Language model settings saved.");
+      toast.success("Your language model settings saved.");
     } catch (cause) {
-      setError(cause instanceof LlmSettingsError ? cause.message : "Unable to save the settings.");
+      toast.error(cause instanceof LlmSettingsError ? cause.message : "Unable to save the settings.");
     }
   }
 
@@ -73,7 +70,7 @@ export function LlmSettingsForm() {
       setKey("");
       toast.success("Key removed from this browser.");
     } catch (cause) {
-      setError(cause instanceof LlmSettingsError ? cause.message : "Unable to remove the key.");
+      toast.error(cause instanceof LlmSettingsError ? cause.message : "Unable to remove the key.");
     }
   }
 
@@ -82,18 +79,17 @@ export function LlmSettingsForm() {
     setSettings(defaultLlmSettings());
     setSavedKey(undefined);
     setKey("");
-    setError("");
-    toast.success("Language model settings reset.");
+    toast.success("Your language model settings reset.");
   }
 
   return (
     <form onSubmit={submit} noValidate className="flex flex-col gap-6">
       <Card>
         <CardHeader>
-          <CardTitle>Endpoint and key</CardTitle>
+          <CardTitle>Your endpoint and key</CardTitle>
           <CardDescription>
-            Runs call the model through 9router. The key is saved in this browser only and sent to the worker with each
-            start or resume; the worker never stores it.
+            Used only when a key is saved here. The key stays in this browser and goes to the worker with each start or
+            resume of your runs; the worker never stores it.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -136,7 +132,11 @@ export function LlmSettingsForm() {
                 </Button>
               </div>
               <FieldDescription>
-                {savedKey ? "A key is saved in this browser." : "No key yet: runs can't start until one is saved."}
+                {savedKey
+                  ? "A key is saved in this browser: your runs use it instead of the lab's shared 9router."
+                  : sharedReady
+                    ? "No key here: your runs use the lab's shared 9router."
+                    : "No key here, and the lab's shared 9router is not set up or is off: runs can't start yet."}
               </FieldDescription>
             </Field>
             <Field>
@@ -157,7 +157,7 @@ export function LlmSettingsForm() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Models per agent</CardTitle>
+          <CardTitle>Your models per agent</CardTitle>
           <CardDescription>Optional. The hypothesis stage can give each of its agents its own model.</CardDescription>
         </CardHeader>
         <CardContent>
@@ -181,14 +181,7 @@ export function LlmSettingsForm() {
             </FieldGroup>
           </FieldSet>
         </CardContent>
-        <CardFooter className="flex flex-wrap items-center justify-between gap-2">
-          {error ? (
-            <p role="alert" className="text-destructive text-sm">
-              {error}
-            </p>
-          ) : (
-            <span />
-          )}
+        <CardFooter className="flex flex-wrap items-center justify-end gap-2">
           <div className="flex flex-wrap gap-2">
             <Button type="button" variant="ghost" onClick={reset}>
               Reset

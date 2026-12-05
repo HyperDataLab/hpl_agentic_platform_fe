@@ -22,6 +22,7 @@ import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Textarea } from "@/components/ui/textarea";
+import { useLlmChoice } from "@/hooks/use-shared-llm";
 import { classifyTopic, MAX_CLASSIFY_CHARS, MIN_CLASSIFY_CHARS } from "@/lib/api/services/fetch-bank";
 import type { RunSources } from "@/lib/api/services/fetch-runs";
 import type { GateKind, IntentKind, ReviewMode, RunInput } from "@/lib/run-stream/contract";
@@ -29,8 +30,9 @@ import { SHOW_REVIEW_MODE } from "@/lib/run-stream/features";
 
 import { ClaimTypeHint } from "./claim-type-hint";
 import { EXAMPLE_QUESTIONS, FRAMING_KIND, FRAMING_LABEL, framingId, inferFraming, type RunKind } from "./infer-case";
+import { LlmChoiceLine, LlmKeyNotice, refuseWithoutLlm } from "./llm-choice";
 import { MODES, PIPELINE, RUN_MODES, STAGE_SHORT, STOP_INFO, stopsFor } from "./run-meta";
-import { LlmKeyNotice, SourcesInput, selectedCorpora, useRunSources } from "./run-sources";
+import { SourcesInput, selectedCorpora, useRunSources } from "./run-sources";
 
 /** Fields suggested from the words of the topic. The person keeps, removes or adds to them. */
 const FIELD_HINTS: [RegExp, string][] = [
@@ -789,9 +791,10 @@ export function StartRunDialog({
   const [mode, setMode] = useState<ReviewMode>(defaultMode);
   const draft = useTopicDraft("run");
   const [sources, setSources] = useRunSources();
+  const llm = useLlmChoice();
   const [starting, setStarting] = useState(false);
   const start = async () => {
-    if (starting) return;
+    if (starting || refuseWithoutLlm(llm)) return;
     const input = draft.input();
     if (!input) return;
     setStarting(true);
@@ -821,9 +824,10 @@ export function StartRunDialog({
           </DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-4.5 overflow-y-auto overflow-x-hidden px-5.5 py-5">
-          <LlmKeyNotice />
+          <LlmKeyNotice choice={llm} />
           <TopicInput draft={draft} autoFocus onSubmit={start} />
           <RunOptions draft={draft} sources={sources} onSourcesChange={setSources} mode={mode} onModeChange={setMode} />
+          <LlmChoiceLine choice={llm} className="self-end" />
         </div>
         <DialogFooter className="m-0 flex-row items-center gap-2.5 border-t bg-muted/40 px-5.5 py-3.5 sm:justify-between">
           <Button variant="outline" onClick={() => onOpenChange(false)}>

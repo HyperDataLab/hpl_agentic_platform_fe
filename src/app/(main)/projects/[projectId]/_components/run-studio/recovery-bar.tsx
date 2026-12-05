@@ -181,7 +181,7 @@ export function RecoveryBar({ session }: { session: RunSession }) {
   const run = query.data?.data;
   const recovery = run?.recovery;
   const countdown = useCountdown(recovery?.state === "healing" ? recovery.next_try_at : null);
-  // The worker keeps no key: picking the run up again sends the language model from Settings.
+  // The worker keeps no personal key: picking the run up again sends it from Settings (or nothing, for the shared one).
   const rerun = useApiMutation((_fresh: boolean) =>
     fetchRuns.rerunStage(projectId, runId, run?.current_stage?.stage_run_id ?? "", toLlmPayload()),
   );

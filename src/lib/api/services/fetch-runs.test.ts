@@ -31,6 +31,16 @@ describe("worker run contract", () => {
     });
   });
 
+  it("leaves llm out of the start without a personal key, so the worker uses the lab's shared 9router", () => {
+    const body = toCreateRunRequest(
+      { problem: "x", intent: { kind: "test", text: "" }, domains: [] },
+      "auto",
+      undefined,
+    );
+    expect(body).toEqual({ topic: "x", review_mode: "auto" });
+    expect(body).not.toHaveProperty("llm");
+  });
+
   it("sends the case, trimmed and without its empty parts", () => {
     const body = toCreateRunRequest(
       {
@@ -132,9 +142,8 @@ describe("run labels", () => {
 });
 
 describe("gate answers after an engine restart", () => {
-  it("sends the answer again with the language model when the worker asks for the key", async () => {
+  it("sends the personal key with every answer, so the run never moves onto the lab's shared key", async () => {
     const { default: apiService } = await import("../core");
-    const { ApiError } = await import("@/types/api");
     const { fetchRuns } = await import("./fetch-runs");
     vi.stubGlobal("window", {
       localStorage: {
@@ -145,15 +154,42 @@ describe("gate answers after an engine restart", () => {
     });
     const post = vi
       .spyOn(apiService, "post")
-      .mockRejectedValueOnce(new ApiError(503, "LLM_KEY_REQUIRED", "Send the key again"))
       .mockResolvedValueOnce({ data: { gate_id: "g1", resolved_seq: 9 } } as never);
     const result = await fetchRuns.answerGate("p", "r", "g1", { option_id: "approve" });
     expect(result.data).toEqual({ gate_id: "g1", resolved_seq: 9 });
-    expect(post.mock.calls[0][1]).toEqual({ option_id: "approve" });
-    expect(post.mock.calls[1][1]).toMatchObject({ option_id: "approve", llm: { api_key: "sk-test" } });
+    expect(post).toHaveBeenCalledOnce();
+    expect(post.mock.calls[0][1]).toMatchObject({ option_id: "approve", llm: { api_key: "sk-test" } });
   });
 
-  it("does not send the key when the gate is answered", async () => {
+  it("without a personal key, does not send the same answer again and says where to set a model up", async () => {
+    const { default: apiService } = await import("../core");
+    const { ApiError } = await import("@/types/api");
+    const { fetchRuns } = await import("./fetch-runs");
+    const { NO_LLM_MESSAGE } = await import("@/lib/llm/settings");
+    vi.stubGlobal("window", {
+      localStorage: { getItem: () => null, setItem: () => undefined, removeItem: () => undefined },
+    });
+    const post = vi
+      .spyOn(apiService, "post")
+      .mockRejectedValueOnce(new ApiError(503, "LLM_KEY_REQUIRED", "Send the key again"));
+    await expect(fetchRuns.answerGate("p", "r", "g1", { option_id: "approve" })).rejects.toMatchObject({
+      code: "LLM_KEY_REQUIRED",
+      message: NO_LLM_MESSAGE,
+    });
+    expect(post).toHaveBeenCalledOnce();
+  });
+
+  it("resumes with no llm body without a personal key", async () => {
+    const { default: apiService } = await import("../core");
+    const { fetchRuns } = await import("./fetch-runs");
+    const post = vi.spyOn(apiService, "post").mockResolvedValueOnce({ data: {} } as never);
+    vi.spyOn(apiService, "get").mockResolvedValueOnce({ data: { run_id: "r", status: "running" } } as never);
+    await fetchRuns.resume("p", "r", undefined).catch(() => undefined);
+    expect(post.mock.calls[0][0]).toMatch(/\/resume$/);
+    expect(post.mock.calls[0][1]).toEqual({});
+  });
+
+  it("sends the answer alone without a personal key, so the worker uses the shared 9router", async () => {
     const { default: apiService } = await import("../core");
     const { fetchRuns } = await import("./fetch-runs");
     const post = vi.spyOn(apiService, "post").mockResolvedValueOnce({ data: {} } as never);

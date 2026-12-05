@@ -11,6 +11,7 @@ import { ManagementStatusBadge } from "@/components/management-status-badge";
 import { Button } from "@/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useInfiniteRuns } from "@/hooks/use-runs-query";
+import { useLlmChoice } from "@/hooks/use-shared-llm";
 import { projectKeys } from "@/lib/api/query-keys";
 import { type RunItem, type RunSources, runTitle } from "@/lib/api/services/fetch-runs";
 import type { IntentKind, ReviewMode, RunInput } from "@/lib/run-stream/contract";
@@ -19,6 +20,7 @@ import { type RunSession, useProjectRun, useRunStudio } from "@/lib/run-stream/r
 import { displayStatus, finalResults, GATE_TITLE, inSentence, nextStop, signed } from "@/lib/run-stream/selectors";
 
 import { ListState, LoadMore } from "../workspace-ui";
+import { LlmChoiceLine, LlmKeyNotice, refuseWithoutLlm } from "./llm-choice";
 import { AgentAvatar, StatusPill } from "./run-bits";
 import {
   AGENTS,
@@ -31,7 +33,7 @@ import {
   STOP_INFO,
   stopsFor,
 } from "./run-meta";
-import { LlmKeyNotice, useRunSources } from "./run-sources";
+import { useRunSources } from "./run-sources";
 import { compactNumber, RunStats } from "./run-stats";
 import { RunOptions, StartRunDialog, TopicInput, useTopicDraft } from "./start-run-dialog";
 import { openWritingPreview, useWritingPreviewState } from "./writing/engine";
@@ -61,13 +63,14 @@ function TopicComposer({
 }) {
   const draft = useTopicDraft("composer");
   const [sources, setSources] = useRunSources();
+  const llm = useLlmChoice();
   const button = useRef<HTMLButtonElement>(null);
   const [starting, setStarting] = useState(false);
   const stops = stopsFor(mode);
   const nouns = stops.map((k) => STOP_INFO[k].noun);
   const approves = nouns.length > 1 ? `${nouns.slice(0, -1).join(", ")} and ${nouns[nouns.length - 1]}` : nouns[0];
   const start = async () => {
-    if (starting) return;
+    if (starting || refuseWithoutLlm(llm)) return;
     const input = draft.input();
     if (!input) return;
     setStarting(true);
@@ -87,7 +90,7 @@ function TopicComposer({
         <span className="flex items-center gap-2 font-medium text-muted-foreground text-xs uppercase tracking-wide">
           Next research run
         </span>
-        <LlmKeyNotice />
+        <LlmKeyNotice choice={llm} />
         <TopicInput
           draft={draft}
           className="font-(family-name:--font-lora) font-normal text-[22px] leading-snug"
@@ -123,6 +126,7 @@ function TopicComposer({
               {starting ? "Starting…" : "Start research run"}
             </Button>
           </span>
+          <LlmChoiceLine choice={llm} className="w-full justify-end" />
         </div>
       </div>
       <div className="flex flex-col gap-3.5 border-t bg-muted/45 px-5 py-4.5 md:px-6">

@@ -132,7 +132,8 @@ export const useRunStudio = create<RunStudioState>()((set, get) => {
         const { currentEmail } = await import("@/lib/firebase/client");
         const { data: run } = await fetchRuns.create(
           projectId,
-          // The key goes to the worker with the start and is never stored there.
+          // A personal key goes to the worker with the start and is never stored there; without one the worker uses the
+          // lab's shared 9router.
           toCreateRunRequest(input, mode, toLlmPayload(), sources),
           currentEmail() ?? "",
         );

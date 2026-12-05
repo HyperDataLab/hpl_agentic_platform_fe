@@ -53,7 +53,7 @@ export function getProjectSidebarItems(
   platformSections = SHOW_PLATFORM_SECTIONS,
 ): NavGroup[] {
   const baseUrl = `/projects/${projectId}`;
-  // The 9router endpoint, key and models runs use: kept in this browser, for every project.
+  // The 9router runs use: the lab's shared one (kept by the worker) or a personal key kept in this browser.
   const languageModel = { id: "llm-settings", title: "Language model", url: "/settings", icon: Cpu };
   // The API keys and emails of the literature sources, kept by the worker for every run.
   const literatureSources = {
