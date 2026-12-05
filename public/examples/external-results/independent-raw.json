@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "kind": "external_results",
+  "hypothesis": {
+    "statement": "Sending 8-bit quantised model updates instead of 32-bit float updates shortens the per-round upload time of phone clients in federated training.",
+    "prediction": "< 0",
+    "falsification_text": "The 95% interval of the difference in mean upload time (8-bit minus 32-bit) includes 0 or lies above 0."
+  },
+  "metric": "per-round model upload time",
+  "unit": "seconds",
+  "arms": {
+    "baseline": "32-bit float updates",
+    "treatment": "8-bit quantised updates"
+  },
+  "design": "independent",
+  "method_description": "Two separate groups of Android phones on the same campus Wi-Fi took part in one federated training round each of a MobileNetV2 keyword-spotting model. One group sent 32-bit float updates, the other 8-bit quantised updates. The value per phone is the wall-clock time from the start of the upload to the server's acknowledgement, read from the client logs.",
+  "data_origin": "real",
+  "dataset_description": "Client logs of 23 Android phones (12 with 32-bit updates, 11 with 8-bit updates) from a campus federated learning testbed, recorded on one afternoon.",
+  "tool": "Flower 1.9 Android SDK",
+  "values": {
+    "baseline": [41.2, 37.8, 45.6, 39.9, 52.3, 43.1, 36.4, 48.7, 40.5, 44.8, 38.2, 46.9],
+    "treatment": [14.8, 12.1, 17.3, 13.6, 19.4, 15.2, 11.7, 16.9, 13.0, 18.1, 12.6]
+  }
+}

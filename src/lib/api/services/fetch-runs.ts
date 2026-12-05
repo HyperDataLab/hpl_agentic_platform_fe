@@ -110,7 +110,10 @@ export interface RunItem {
   current_stage?: { stage_run_id: string; stage_key: string; status: string; phase?: string | null } | null;
   /** Whether the Platform repairs the run by itself, or needs someone to act. */
   recovery?: RunRecovery | null;
-  /** `research` (stage 1) or `experiment` (stage 2: one hypothesis of a research run, tested in a simulation). */
+  /**
+   * `research` (stage 1), `experiment` (stage 2: one hypothesis of a research run, tested in a simulation) or
+   * `external` (stage 2: results of an experiment run outside the platform, uploaded for one hypothesis).
+   */
   kind?: RunKind;
   parent_run_id?: string | null;
   hypothesis_id?: string | null;

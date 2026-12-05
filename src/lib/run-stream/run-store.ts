@@ -28,8 +28,11 @@ export interface RunSession {
   label: string;
   /** A pipeline run: stages on engines, which can't be paused yet. */
   pipeline: boolean;
-  /** An experiment run (stage 2) tests one hypothesis of a research run; it is never the project's run. */
-  kind?: "research" | "experiment";
+  /**
+   * An experiment run (stage 2) tests one hypothesis of a research run; an external run holds uploaded results for
+   * one. Neither is ever the project's run.
+   */
+  kind?: "research" | "experiment" | "external";
   /** When the run was created, ISO 8601. */
   createdAt: string;
   /** Has taken in a live event. Until then its events are history, such as a reload replaying how it ended. */
