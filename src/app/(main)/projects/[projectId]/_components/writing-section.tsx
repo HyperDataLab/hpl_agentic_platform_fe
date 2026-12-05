@@ -93,7 +93,7 @@ export function WritingSection({ project }: WorkspaceProps) {
       <StageEmpty
         projectId={projectId}
         title="Nothing to write from yet"
-        text="Needs a completed Research flow run with hypotheses. Once a run has finished, start a cited proposal or literature review from it here."
+        text="Needs a completed Research flow run with hypotheses. Once a run has finished, start a cited proposal, literature review or paper from it here."
       />
     );
 

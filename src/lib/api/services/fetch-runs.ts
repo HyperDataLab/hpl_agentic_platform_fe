@@ -186,8 +186,11 @@ export interface PiConsultation {
 /** The worker's answer when it no longer has the person's key (after an engine restart). */
 export const LLM_KEY_REQUIRED = "LLM_KEY_REQUIRED";
 
-/** A run's short label: `RUN-6566` for `run-65660351-…`. */
-export const runLabel = (runId: string) => `RUN-${runId.replace(/^run-/, "").slice(0, 4).toUpperCase()}`;
+/** A run's short label: `RUN-6566` for `run-65660351-…`, `EXT-C7DE` for an uploaded `run-ext-c7de91…`. */
+export const runLabel = (runId: string) => {
+  const id = runId.replace(/^run-/, "");
+  return id.startsWith("ext-") ? `EXT-${id.slice(4, 8).toUpperCase()}` : `RUN-${id.slice(0, 4).toUpperCase()}`;
+};
 
 const ok = <T>(data: T, total?: number): ApiResult<T> => ({
   success: true,

@@ -47,7 +47,7 @@ export function WriterSheet({
       <SheetContent side="right" className="w-full gap-0 p-0 sm:max-w-2xl">
         <SheetHeader className="border-b">
           <SheetTitle>Writer</SheetTitle>
-          <SheetDescription>Turn this run into a cited proposal or literature review.</SheetDescription>
+          <SheetDescription>Turn this run into a cited proposal, literature review or paper.</SheetDescription>
         </SheetHeader>
         <div className="min-h-0 flex-1 overflow-y-auto p-4">
           {open && <WriterPanel projectId={projectId} runId={runId} />}

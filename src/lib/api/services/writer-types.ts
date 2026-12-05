@@ -4,7 +4,7 @@
  * EVIDENCE_INDEX → OUTLINE → DRAFT_AND_AUDIT → QUALITY → REVIEW → REVISE → ASSEMBLE.
  */
 
-export const WRITING_KINDS = ["research_proposal", "literature_review"] as const;
+export const WRITING_KINDS = ["research_proposal", "literature_review", "paper"] as const;
 export type WritingKind = (typeof WRITING_KINDS)[number];
 export const WRITING_LANGUAGES = ["en", "vi"] as const;
 export type WritingLanguage = (typeof WRITING_LANGUAGES)[number];

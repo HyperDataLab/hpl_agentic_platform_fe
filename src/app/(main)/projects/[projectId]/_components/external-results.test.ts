@@ -391,6 +391,30 @@ describe("Experiment Result Package", () => {
     expect(preview.analyses[0].decision).toBe("target − control > 0, by at least 0.05");
   });
 
+  it("keeps a package hypothesis id only when the run's hypothesis of that id says the same", () => {
+    const doc = dropout();
+    const statement = (doc.protocol as { specification: { hypotheses: { statement: string }[] } }).specification
+      .hypotheses[0].statement;
+    const same = previewErp(doc, [{ id: "H1", statement: `  ${statement.toUpperCase()}.` }]);
+    expect(same.hypotheses.find((h) => h.id === "H1")?.inRun).toBe(true);
+    const other = previewErp(doc, [{ id: "H1", statement: "Adding first-semester results improves ROC-AUC." }]);
+    expect(other.hypotheses.find((h) => h.id === "H1")?.inRun).toBe(false);
+  });
+
+  it("flags a missing metric and a decision rule the worker would refuse", () => {
+    const doc = dropout();
+    const analyses = (doc.protocol as { specification: { analyses: Record<string, unknown>[] } }).specification
+      .analyses;
+    delete analyses[0].metric_id;
+    analyses[0].decision = { ...(analyses[0].decision as object), direction: "sideways" };
+    expect(previewErp(doc).problems.map((p) => p.field)).toEqual(
+      expect.arrayContaining([
+        "protocol.specification.analyses[0].metric_id",
+        "protocol.specification.analyses[0].decision.direction",
+      ]),
+    );
+  });
+
   it("lists what checkErp finds", () => {
     const doc = dropout();
     const results = doc.results as { comparisons: { run_ids: string[] }[] };

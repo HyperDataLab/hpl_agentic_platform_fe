@@ -631,7 +631,43 @@ export function decisionText(rule: DecisionRule | null, metric?: Pick<MetricDefi
  * What a package holds, read in the browser with `checkErp`: counts, hypotheses, confirmatory analyses with their
  * primary comparison and decision rule, and the problems. The worker checks it again and has the last word.
  */
-export function previewErp(doc: Record<string, unknown>, runHypotheses: readonly string[] = []): ErpPreview {
+/** A statement compared as the worker compares it: Unicode-normalised, case-folded, punctuation as spaces. */
+export function normalStatement(statement: string): string {
+  return statement.normalize("NFKC").toLowerCase().replace(/\p{P}/gu, " ").split(/\s+/).filter(Boolean).join(" ");
+}
+
+/** A run hypothesis: its id, and its statement when known (the id alone is not enough to be the same hypothesis). */
+export type RunHypothesisRef = string | { id: string; statement: string };
+
+/** Problems the worker would report for a confirmatory analysis's metric and decision rule. */
+function analysisProblems(erp: Erp): UploadProblem[] {
+  const problems: UploadProblem[] = [];
+  const metrics = new Set(erp.protocol.specification.metrics.map((m) => m.metric_id));
+  erp.protocol.specification.analyses.forEach((a, i) => {
+    const at = `protocol.specification.analyses[${i}]`;
+    if (typeof a.metric_id !== "string" || !a.metric_id)
+      problems.push({ field: `${at}.metric_id`, message: `${at}.metric_id is required.` });
+    else if (!metrics.has(a.metric_id))
+      problems.push({ field: `${at}.metric_id`, message: `${at}.metric_id names no metric of the package.` });
+    const rule = a.decision as unknown as Record<string, unknown> | null | undefined;
+    if (rule == null) return;
+    if (rule.direction !== "greater" && rule.direction !== "less")
+      problems.push({
+        field: `${at}.decision.direction`,
+        message: `${at}.decision.direction must be 'greater' or 'less'.`,
+      });
+    if (typeof rule.null_value !== "number" || !Number.isFinite(rule.null_value))
+      problems.push({ field: `${at}.decision.null_value`, message: `${at}.decision.null_value must be a number.` });
+    if (rule.min_effect != null && (typeof rule.min_effect !== "number" || !(rule.min_effect >= 0)))
+      problems.push({
+        field: `${at}.decision.min_effect`,
+        message: `${at}.decision.min_effect must be a number of 0 or more.`,
+      });
+  });
+  return problems;
+}
+
+export function previewErp(doc: Record<string, unknown>, runHypotheses: readonly RunHypothesisRef[] = []): ErpPreview {
   const problems: UploadProblem[] = [];
   for (const [path, kind] of ERP_PARTS) {
     const value = at(doc, path);
@@ -655,6 +691,7 @@ export function previewErp(doc: Record<string, unknown>, runHypotheses: readonly
   const erp = doc as unknown as Erp;
   try {
     for (const message of checkErp(erp)) problems.push({ field: "erp", message });
+    problems.push(...analysisProblems(erp));
     const spec = erp.protocol.specification;
     const comparisons = erp.results.comparisons;
     const metrics = new Map(spec.metrics.map((m) => [m.metric_id, m]));
@@ -693,7 +730,7 @@ export function previewErp(doc: Record<string, unknown>, runHypotheses: readonly
         statement: h.statement,
         status: h.status,
         reason: h.reason,
-        inRun: runHypotheses.includes(h.hypothesis_id),
+        inRun: inRun(runHypotheses, h.hypothesis_id, h.statement),
       })),
       analyses,
       missing: erp.quality.validation.missing_items.length,
@@ -704,6 +741,13 @@ export function previewErp(doc: Record<string, unknown>, runHypotheses: readonly
     problems.push({ field: "erp", message: `The package can't be checked: ${(error as Error).message}` });
     return base;
   }
+}
+
+/** The worker keeps a package's hypothesis id only for the run's hypothesis of that id with the same statement. */
+function inRun(run: readonly RunHypothesisRef[], id: string, statement: string): boolean {
+  return run.some((h) =>
+    typeof h === "string" ? h === id : h.id === id && normalStatement(h.statement) === normalStatement(statement),
+  );
 }
 
 /** The words of a verdict the worker sends back for a new external run. */

@@ -318,7 +318,9 @@ function ErpSummary({ preview, source }: { preview: ErpPreview; source: string }
                   {h.statement}{" "}
                   <span className="text-muted-foreground">
                     · {h.status === "deferred" ? `deferred: ${h.reason ?? "no reason"}` : "planned"}
-                    {h.inRun ? " · a hypothesis of this run" : " · new hypothesis"}
+                    {h.inRun
+                      ? " · a hypothesis of this run"
+                      : " · new hypothesis (the run has none with this statement)"}
                   </span>
                 </span>
               </li>
@@ -435,7 +437,7 @@ export function UploadResultsDialog({
   const erp = erpDoc
     ? previewErp(
         erpDoc,
-        hypotheses.map((h) => h.id),
+        hypotheses.map((h) => ({ id: h.id, statement: h.statement })),
       )
     : null;
 

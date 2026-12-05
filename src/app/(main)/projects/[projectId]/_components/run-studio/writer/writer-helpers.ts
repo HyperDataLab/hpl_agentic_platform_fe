@@ -26,6 +26,7 @@ export const TONE_CLASS: Record<Tone, string> = {
 export const KIND_LABEL: Record<WritingKind, string> = {
   research_proposal: "Research proposal",
   literature_review: "Literature review",
+  paper: "Paper",
 };
 
 /** The stages the track shows (SNAPSHOT and DONE are bookkeeping). */
