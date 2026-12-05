@@ -448,6 +448,10 @@ describe("Experiment Result Package", () => {
   it("words the null decision rule and the verdicts the worker sends back", () => {
     expect(decisionText(null, { direction: "lower" })).toMatch(/direction the metric prefers \(lower\)/);
     expect(decisionText({ null_value: 0, direction: "less", min_effect: null })).toBe("target − control < 0");
+    const bad = { null_value: 0, direction: "bigger", min_effect: null } as unknown as Parameters<
+      typeof decisionText
+    >[0];
+    expect(decisionText(bad)).toBe('No valid direction ("bigger"), so no decision');
     expect(uploadedVerdictText("supported")).toBe("Supported");
     expect(uploadedVerdictText("not_supported")).toBe("Not supported");
     expect(uploadedVerdictText("consistent_in_simulation")).toBe("Consistent in simulation");

@@ -622,6 +622,10 @@ export interface ErpPreview {
 export function decisionText(rule: DecisionRule | null, metric?: Pick<MetricDefinition, "direction"> | null): string {
   if (!rule)
     return `By the interval alone, in the direction the metric prefers${metric ? ` (${metric.direction})` : ""}`;
+  // An uploaded file can hold anything here; the preview says so instead of guessing a sign.
+  const direction: unknown = rule.direction;
+  if (direction !== "greater" && direction !== "less")
+    return `No valid direction (${JSON.stringify(direction ?? null)}), so no decision`;
   const sign = rule.direction === "greater" ? ">" : "<";
   const effect = rule.min_effect == null ? "" : `, by at least ${rule.min_effect}`;
   return `target − control ${sign} ${rule.null_value}${effect}`;
@@ -646,22 +650,22 @@ function analysisProblems(erp: Erp): UploadProblem[] {
   erp.protocol.specification.analyses.forEach((a, i) => {
     const at = `protocol.specification.analyses[${i}]`;
     if (typeof a.metric_id !== "string" || !a.metric_id)
-      problems.push({ field: `${at}.metric_id`, message: `${at}.metric_id is required.` });
+      problems.push({ field: `${at}.metric_id`, message: "metric_id is required." });
     else if (!metrics.has(a.metric_id))
-      problems.push({ field: `${at}.metric_id`, message: `${at}.metric_id names no metric of the package.` });
+      problems.push({ field: `${at}.metric_id`, message: "metric_id names no metric of the package." });
     const rule = a.decision as unknown as Record<string, unknown> | null | undefined;
     if (rule == null) return;
     if (rule.direction !== "greater" && rule.direction !== "less")
       problems.push({
         field: `${at}.decision.direction`,
-        message: `${at}.decision.direction must be 'greater' or 'less'.`,
+        message: "direction must be 'greater' or 'less'.",
       });
     if (typeof rule.null_value !== "number" || !Number.isFinite(rule.null_value))
-      problems.push({ field: `${at}.decision.null_value`, message: `${at}.decision.null_value must be a number.` });
+      problems.push({ field: `${at}.decision.null_value`, message: "null_value must be a number." });
     if (rule.min_effect != null && (typeof rule.min_effect !== "number" || !(rule.min_effect >= 0)))
       problems.push({
         field: `${at}.decision.min_effect`,
-        message: `${at}.decision.min_effect must be a number of 0 or more.`,
+        message: "min_effect must be a number of 0 or more.",
       });
   });
   return problems;
