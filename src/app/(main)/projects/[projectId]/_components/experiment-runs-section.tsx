@@ -4,7 +4,7 @@ import { useState } from "react";
 
 import { useQueryClient } from "@tanstack/react-query";
 import { cn } from "cn";
-import { ChevronRight, FlaskConical } from "lucide-react";
+import { ChevronRight, FlaskConical, Upload } from "lucide-react";
 
 import { ManagementStatusBadge } from "@/components/management-status-badge";
 import { Button } from "@/components/ui/button";
@@ -17,6 +17,7 @@ import { fetchExperiments, type StageHypothesis } from "@/lib/api/services/fetch
 import { type RunItem, runLabel, runTitle, toRunItem } from "@/lib/api/services/fetch-runs";
 import { useRunStudio } from "@/lib/run-stream/run-store";
 
+import { ExternalRunRow, RunOriginBadge } from "./external-run-row";
 import { LlmChoiceLine, LlmKeyNotice, refuseWithoutLlm } from "./run-studio/llm-choice";
 import { SimulationLabel } from "./run-studio/plan-details";
 import {
@@ -27,6 +28,7 @@ import {
   useCompletedResearchRuns,
   useExperimentRuns,
 } from "./stage-runs";
+import { UploadResultsDialog } from "./upload-results-dialog";
 import { ListState, perform, type WorkspaceProps } from "./workspace-ui";
 
 interface Pick {
@@ -70,6 +72,13 @@ function ResearchRunCard({
   );
   const hypotheses = data ?? [];
   const mine = picked?.runId === run.id ? picked.hypothesis.id : "";
+  const [uploadOpen, setUploadOpen] = useState(false);
+  // A fresh form each time the dialog opens.
+  const [uploadKey, setUploadKey] = useState(0);
+  const runName = run.label ?? runLabel(run.id);
+  let footerHint = "Pick one hypothesis, or upload results of your own experiment.";
+  if (hypotheses.length === 0) footerHint = "You can still upload results of your own experiment for a new hypothesis.";
+  else if (mine) footerHint = `${mine} is picked. Plan a simulation, or upload results of your own experiment.`;
   return (
     <section className="flex min-w-0 flex-col gap-3 rounded-xl bg-card p-4 ring-1 ring-foreground/10">
       <header className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
@@ -125,19 +134,45 @@ function ResearchRunCard({
           })}
         </RadioGroup>
       )}
-      {hypotheses.length > 0 && (
+      {!isPending && (
         <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
           <span className="flex min-w-0 flex-col gap-1">
-            <span className="text-muted-foreground text-xs">
-              {mine ? `${mine} is picked. You approve its test plan before any code runs.` : "Pick one hypothesis."}
-            </span>
-            <LlmChoiceLine choice={llm} />
+            <span className="text-muted-foreground text-xs">{footerHint}</span>
+            {hypotheses.length > 0 && <LlmChoiceLine choice={llm} />}
           </span>
-          <Button size="sm" disabled={!canWrite || llm.source === "none" || !mine || planning} onClick={onPlan}>
-            <FlaskConical />
-            {planning && mine ? "Planning…" : "Plan experiment"}
-          </Button>
+          <span className="flex flex-wrap gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={!canWrite}
+              onClick={() => {
+                setUploadKey((key) => key + 1);
+                setUploadOpen(true);
+              }}
+            >
+              <Upload />
+              Upload results
+            </Button>
+            {hypotheses.length > 0 && (
+              <Button size="sm" disabled={!canWrite || llm.source === "none" || !mine || planning} onClick={onPlan}>
+                <FlaskConical />
+                {planning && mine ? "Planning…" : "Plan experiment"}
+              </Button>
+            )}
+          </span>
         </div>
+      )}
+      {uploadKey > 0 && (
+        <UploadResultsDialog
+          key={uploadKey}
+          projectId={projectId}
+          runId={run.id}
+          runName={runName}
+          hypotheses={hypotheses}
+          initialHypothesis={mine || undefined}
+          open={uploadOpen}
+          onOpenChange={setUploadOpen}
+        />
       )}
     </section>
   );
@@ -158,6 +193,7 @@ function ExperimentRunRow({ projectId, run, onOpen }: { projectId: string; run: 
           {runTitle(run) ? runTitle(run) : "Experiment run"}
         </b>
         <span className="flex flex-wrap items-center gap-2 text-muted-foreground text-xs">
+          <RunOriginBadge run={run} />
           {run.parent_run_id && <span>from {runLabel(run.parent_run_id)}</span>}
           <ExperimentResultChip projectId={projectId} run={run} />
         </span>
@@ -170,7 +206,10 @@ function ExperimentRunRow({ projectId, run, onOpen }: { projectId: string; run: 
   );
 }
 
-/** Stage 2: test one hypothesis of a finished research run in a simulation, and follow the experiment runs. */
+/**
+ * Stage 2: test one hypothesis of a finished research run in a simulation, or upload results of an experiment run
+ * outside the platform, and follow the experiment runs of both kinds.
+ */
 export function ExperimentRunsSection({ project, canWrite }: WorkspaceProps) {
   const projectId = project.id;
   const queryClient = useQueryClient();
@@ -216,7 +255,7 @@ export function ExperimentRunsSection({ project, canWrite }: WorkspaceProps) {
       <StageEmpty
         projectId={projectId}
         title="No hypotheses to test yet"
-        text="Needs a completed Research flow run with hypotheses. Once a run has finished, pick one of its hypotheses here and test it in a simulation."
+        text="Needs a completed Research flow run with hypotheses. Once a run has finished, pick one of its hypotheses here and test it in a simulation, or upload results of your own experiment."
       />
     );
 
@@ -255,12 +294,18 @@ export function ExperimentRunsSection({ project, canWrite }: WorkspaceProps) {
       {experiments.isPending ? (
         <Skeleton className="h-16 w-full" aria-label="Loading experiment runs" />
       ) : runs.length === 0 ? (
-        <p className="text-muted-foreground text-sm">No experiment yet. Pick a hypothesis above and plan one.</p>
+        <p className="text-muted-foreground text-sm">
+          No experiment yet. Pick a hypothesis above and plan one, or upload results of your own.
+        </p>
       ) : (
         <ul className="overflow-hidden rounded-xl bg-card ring-1 ring-foreground/10">
           {runs.map((run) => (
             <li key={run.id} className="border-b last:border-0">
-              <ExperimentRunRow projectId={projectId} run={run} onOpen={(el) => open(run, el)} />
+              {run.kind === "external" ? (
+                <ExternalRunRow projectId={projectId} run={run} />
+              ) : (
+                <ExperimentRunRow projectId={projectId} run={run} onOpen={(el) => open(run, el)} />
+              )}
             </li>
           ))}
         </ul>

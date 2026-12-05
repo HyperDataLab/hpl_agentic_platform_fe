@@ -9,9 +9,8 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/u
 import { useApiQuery } from "@/hooks/use-api";
 import { useRunsQuery } from "@/hooks/use-runs-query";
 import { projectKeys } from "@/lib/api/query-keys";
-import { fetchExperiments } from "@/lib/api/services/fetch-experiments";
+import { fetchExperiments, resultVerdict, resultVerdictText } from "@/lib/api/services/fetch-experiments";
 import { type RunItem, RunStatus } from "@/lib/api/services/fetch-runs";
-import { VERDICT_LABEL_TEXT } from "@/lib/run-stream/verdict-label";
 
 import { VerdictBadge } from "./run-studio/run-bits";
 
@@ -27,11 +26,11 @@ export function useCompletedResearchRuns(projectId: string) {
   return { ...query, runs };
 }
 
-/** The project's experiment runs, newest first. */
+/** The project's experiment runs and external runs (uploaded results), newest first. */
 export function useExperimentRuns(projectId: string) {
   return useApiQuery(
     projectKeys.experiments(projectId),
-    (signal) => fetchExperiments.list(projectId, undefined, signal),
+    (signal) => fetchExperiments.listStageTwo(projectId, undefined, signal),
     {
       enabled: Boolean(projectId),
       refetchInterval: (q) => (q.state.error ? false : POLL),
@@ -61,8 +60,9 @@ export const runDate = (iso: string) =>
   new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 
 /**
- * The verdict a completed experiment run recorded in `stage-12/result.json`, such as "H1 · Consistent in simulation".
- * Nothing shows until the run has completed and its file is there.
+ * The verdict a completed experiment or external run recorded in `stage-12/result.json`, such as "H1 · Consistent in
+ * simulation", or "H1 · Supported" for results uploaded from real or public data. Nothing shows until the run has
+ * completed and its file is there.
  */
 export function ExperimentResultChip({
   projectId,
@@ -77,12 +77,12 @@ export function ExperimentResultChip({
   const completed = run.status === RunStatus.Completed;
   const { data } = useApiQuery(
     projectKeys.experimentResult(projectId, run.id),
-    (signal) => fetchExperiments.result(projectId, run.id, signal),
+    (signal) => fetchExperiments.result(projectId, run.id, signal, run.kind),
     { enabled: completed, staleTime: Number.POSITIVE_INFINITY, silentErrorCodes: MISSING },
   );
   if (!completed || !data) return null;
   const id = data.hypothesis_id || run.hypothesis_id;
-  const words = VERDICT_LABEL_TEXT[data.verdict];
+  const words = resultVerdictText(data);
   return (
     <span className="inline-flex flex-wrap items-center gap-1.5 text-xs">
       {prefix && (
@@ -91,7 +91,7 @@ export function ExperimentResultChip({
         </span>
       )}
       {!prefix && id && <b className="font-mono font-semibold">{id}</b>}
-      {!prefix && <VerdictBadge label={data.verdict} scope="simulation" />}
+      {!prefix && <VerdictBadge {...resultVerdict(data)} />}
     </span>
   );
 }

@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { toExperimentResult, toStageHypotheses } from "@/lib/api/services/fetch-experiments";
+import {
+  resultVerdict,
+  resultVerdictText,
+  toExperimentResult,
+  toStageHypotheses,
+  toUploadedFigures,
+} from "@/lib/api/services/fetch-experiments";
 import { toRunStatus } from "@/lib/api/services/fetch-runs";
 import { RunStatus } from "@/types/enums";
 
@@ -198,5 +204,50 @@ describe("the engine's real experiment stream", () => {
     const row = (state.stages.interpret.content as InterpretContent).rows[0];
     expect(verdictDisplay(row.verdict, row.label, row.scope)?.text).toBe("Consistent in simulation");
     expect(displayStatus(state)).toBe("completed");
+  });
+});
+
+describe("uploaded (external) results", () => {
+  it("say Supported only on real or public data, never for a simulation", () => {
+    const real = toExperimentResult(
+      { hypothesis_id: "H1", verdict: "supported", data_origin: "public_dataset", claim_scope: "external_data" },
+      "external",
+    );
+    expect(real).toMatchObject({ verdict: "supported" });
+    expect(resultVerdict(real as NonNullable<typeof real>)).toEqual({ verdict: "supported" });
+    expect(resultVerdictText(real as NonNullable<typeof real>)).toBe("Supported");
+    expect(resultVerdictText({ verdict: "inconclusive", data_origin: "real", claim_scope: "external_data" })).toBe(
+      "Inconclusive",
+    );
+    // Synthetic uploads keep a simulation's labels, and a bare "supported" there is refused.
+    expect(
+      toExperimentResult(
+        { verdict: "supported", data_origin: "synthetic", claim_scope: "simulation_only" },
+        "external",
+      ),
+    ).toBeNull();
+    const synthetic = toExperimentResult(
+      { verdict: "consistent_in_simulation", data_origin: "synthetic", claim_scope: "simulation_only" },
+      "external",
+    );
+    expect(resultVerdictText(synthetic as NonNullable<typeof synthetic>)).toBe("Consistent in simulation");
+    // An in-platform experiment still never takes a plain verdict.
+    expect(toExperimentResult({ verdict: "supported", data_origin: "public_dataset" })).toBeNull();
+  });
+
+  it("list the uploaded figures of the evidence pack", () => {
+    expect(
+      toUploadedFigures({
+        uploaded_figures: [
+          { id: "U1", file: "stage-12/figures/U1.png", caption: "Accuracy per seed" },
+          { id: "U2", file: "../secret" },
+          { file: "stage-12/figures/U3.svg" },
+        ],
+      }),
+    ).toEqual([
+      { id: "U1", file: "stage-12/figures/U1.png", caption: "Accuracy per seed" },
+      { id: "U3.svg", file: "stage-12/figures/U3.svg", caption: "" },
+    ]);
+    expect(toUploadedFigures(null)).toEqual([]);
   });
 });

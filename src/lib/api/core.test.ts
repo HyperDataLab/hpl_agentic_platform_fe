@@ -54,6 +54,24 @@ describe("worker API client", () => {
     await expect(api.get("/projects/p/runs/r")).rejects.toMatchObject({ status, code, message });
   });
 
+  it("keeps the field errors the worker lists beside a string code", async () => {
+    adapter.mockImplementation(async (config) =>
+      respond(
+        config,
+        {
+          error: "invalid_upload",
+          errors: [{ field: "values.treatment[3]", message: "must be a finite number" }, { field: 4 }, null],
+        },
+        422,
+      ),
+    );
+    await expect(api.post("/projects/p/runs/r/external-results")).rejects.toMatchObject({
+      status: 422,
+      code: "INVALID_UPLOAD",
+      details: [{ field: "values.treatment[3]", message: "must be a finite number" }],
+    });
+  });
+
   it("keeps a coded error and Retry-After", async () => {
     adapter.mockImplementation(async (config) =>
       respond(config, { error: { code: "RUN_ACTIVE", message: "A run is going" } }, 409, { "retry-after": "5" }),
