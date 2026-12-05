@@ -20,7 +20,7 @@ import { type RunSession, useProjectRun, useRunStudio } from "@/lib/run-stream/r
 import { displayStatus, finalResults, GATE_TITLE, inSentence, nextStop, signed } from "@/lib/run-stream/selectors";
 
 import { ListState, LoadMore } from "../workspace-ui";
-import { LlmChoiceLine, LlmKeyNotice } from "./llm-choice";
+import { LlmChoiceLine, LlmKeyNotice, refuseWithoutLlm } from "./llm-choice";
 import { AgentAvatar, StatusPill } from "./run-bits";
 import {
   AGENTS,
@@ -70,7 +70,7 @@ function TopicComposer({
   const nouns = stops.map((k) => STOP_INFO[k].noun);
   const approves = nouns.length > 1 ? `${nouns.slice(0, -1).join(", ")} and ${nouns[nouns.length - 1]}` : nouns[0];
   const start = async () => {
-    if (starting) return;
+    if (starting || refuseWithoutLlm(llm)) return;
     const input = draft.input();
     if (!input) return;
     setStarting(true);

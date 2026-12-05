@@ -4,9 +4,18 @@ import Link from "next/link";
 
 import { cn } from "cn";
 import { Cpu, KeyRound } from "lucide-react";
+import { toast } from "sonner";
 
 import { FieldTitle } from "@/components/ui/field";
 import type { LlmChoice } from "@/hooks/use-shared-llm";
+import { NO_LLM_MESSAGE } from "@/lib/llm/settings";
+
+/** Stops a start that has no language model to use, saying where to set one up. Lets it through while unknown. */
+export function refuseWithoutLlm(choice: LlmChoice): boolean {
+  if (choice.source !== "none") return false;
+  toast.error(NO_LLM_MESSAGE);
+  return true;
+}
 
 /** A start needs a language model: says so before the person types a topic for nothing. */
 export function LlmKeyNotice({ choice }: { readonly choice: LlmChoice }) {

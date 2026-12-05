@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Field, FieldDescription, FieldGroup, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { useSharedLlmQuery } from "@/hooks/use-shared-llm";
 import {
   defaultLlmSettings,
   getLlmSettings,
@@ -16,6 +17,7 @@ import {
   type LlmRole,
   type LlmSettings,
   LlmSettingsError,
+  llmSource,
   maskKey,
   resetLlmSettings,
   saveLlmSettings,
@@ -34,6 +36,7 @@ export function LlmSettingsForm() {
   const [savedKey, setSavedKey] = useState<string | undefined>();
   const [key, setKey] = useState("");
   const [showKey, setShowKey] = useState(false);
+  const sharedReady = llmSource(false, useSharedLlmQuery().data) === "shared";
 
   // localStorage is only there in the browser, after the static HTML has hydrated.
   useEffect(() => {
@@ -131,7 +134,9 @@ export function LlmSettingsForm() {
               <FieldDescription>
                 {savedKey
                   ? "A key is saved in this browser: your runs use it instead of the lab's shared 9router."
-                  : "No key here: your runs use the lab's shared 9router."}
+                  : sharedReady
+                    ? "No key here: your runs use the lab's shared 9router."
+                    : "No key here, and the lab's shared 9router is not set up or is off: runs can't start yet."}
               </FieldDescription>
             </Field>
             <Field>

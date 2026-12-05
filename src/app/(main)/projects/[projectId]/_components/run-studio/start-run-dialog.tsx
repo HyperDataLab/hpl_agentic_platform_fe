@@ -30,7 +30,7 @@ import { SHOW_REVIEW_MODE } from "@/lib/run-stream/features";
 
 import { ClaimTypeHint } from "./claim-type-hint";
 import { EXAMPLE_QUESTIONS, FRAMING_KIND, FRAMING_LABEL, framingId, inferFraming, type RunKind } from "./infer-case";
-import { LlmChoiceLine, LlmKeyNotice } from "./llm-choice";
+import { LlmChoiceLine, LlmKeyNotice, refuseWithoutLlm } from "./llm-choice";
 import { MODES, PIPELINE, RUN_MODES, STAGE_SHORT, STOP_INFO, stopsFor } from "./run-meta";
 import { SourcesInput, selectedCorpora, useRunSources } from "./run-sources";
 
@@ -794,7 +794,7 @@ export function StartRunDialog({
   const llm = useLlmChoice();
   const [starting, setStarting] = useState(false);
   const start = async () => {
-    if (starting) return;
+    if (starting || refuseWithoutLlm(llm)) return;
     const input = draft.input();
     if (!input) return;
     setStarting(true);

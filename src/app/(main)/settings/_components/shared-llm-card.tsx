@@ -125,7 +125,9 @@ function SharedLlmForm({ shared }: { readonly shared: SharedLlm }) {
   function runTest() {
     const input = checked();
     if (!input) return;
-    test.mutate(input, {
+    // The test calls the default model once; the agents' models are not part of it.
+    const { role_models: _roles, ...probe } = input;
+    test.mutate(probe, {
       onSuccess: (result) => {
         if (result.ok) toast.success("The connection works", { description: result.model || input.model });
         else toast.error("The connection failed", { description: result.error || "The endpoint did not answer." });

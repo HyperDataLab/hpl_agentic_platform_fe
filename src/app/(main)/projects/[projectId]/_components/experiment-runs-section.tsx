@@ -17,7 +17,7 @@ import { fetchExperiments, type StageHypothesis } from "@/lib/api/services/fetch
 import { type RunItem, runLabel, runTitle, toRunItem } from "@/lib/api/services/fetch-runs";
 import { useRunStudio } from "@/lib/run-stream/run-store";
 
-import { LlmChoiceLine, LlmKeyNotice } from "./run-studio/llm-choice";
+import { LlmChoiceLine, LlmKeyNotice, refuseWithoutLlm } from "./run-studio/llm-choice";
 import { SimulationLabel } from "./run-studio/plan-details";
 import {
   ExperimentResultChip,
@@ -189,7 +189,7 @@ export function ExperimentRunsSection({ project, canWrite }: WorkspaceProps) {
   };
 
   const start = async () => {
-    if (!picked) return;
+    if (!picked || refuseWithoutLlm(llm)) return;
     const created = await perform(() => plan.mutateAsync(picked), `Experiment planned for ${picked.hypothesis.id}.`);
     if (!created) return;
     void queryClient.invalidateQueries({ queryKey: projectKeys.experiments(projectId) });
