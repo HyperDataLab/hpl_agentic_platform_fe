@@ -7,6 +7,7 @@ import { ArrowRight, Check, FileText, Merge, RotateCcw } from "lucide-react";
 import { motion } from "motion/react";
 
 import { Button } from "@/components/ui/button";
+import type { BatchError } from "@/lib/run-stream/contract";
 import type { SearchContent } from "@/lib/run-stream/run-state";
 
 import { AnimatedNumber } from "../animated-number";
@@ -70,6 +71,45 @@ function sourceTrouble(name: string, stats?: { requests: number; errors?: string
 /** "2026-10-06T07:48:12Z" → "07:48 UTC". */
 const utcTime = (iso: string) => `${iso.slice(11, 16)} UTC`;
 
+/** The short label a failed cell shows instead of a bare 0. */
+const FAILED_LABEL: Record<BatchError["reason"], string> = {
+  quota_exhausted: "quota",
+  rate_limited: "limited",
+  error: "failed",
+};
+
+/** The tooltip of a failed cell. */
+function failedWhy(name: string, e: BatchError) {
+  const why =
+    e.reason === "quota_exhausted"
+      ? `${name}'s daily quota is used up${e.until ? ` until ${utcTime(e.until)}` : ""}`
+      : e.reason === "rate_limited"
+        ? `${name} rate-limited this request`
+        : `${name} did not answer this request`;
+  const key = e.keyless ? "; no API key is set for it (Settings › Literature sources)" : "";
+  const cached = e.cached ? `; ${e.cached} hits come from an earlier search` : "";
+  return `${why}${key}${cached}.`;
+}
+
+/**
+ * While the search runs, one line per source that failed on some queries, from the cells' errors. The per-source
+ * totals of `literature.collected` replace it once the stage is done.
+ */
+function liveTrouble(name: string, errors: BatchError[]) {
+  if (!errors.length) return null;
+  const quota = errors.find((e) => e.reason === "quota_exhausted");
+  const limited = quota || errors.some((e) => e.reason === "rate_limited");
+  const keyless = errors.some((e) => e.keyless);
+  const what = quota
+    ? `${name}'s daily quota is used up${quota.until ? ` until ${utcTime(quota.until)}` : ""}`
+    : limited
+      ? `${name} is rate-limiting the search`
+      : `${name} is failing`;
+  const n = `${errors.length} ${errors.length === 1 ? "query" : "queries"}`;
+  const fix = keyless ? " No API key is set for it: add one in Settings › Literature sources." : "";
+  return `${what}, so it gave nothing for ${n}.${fix}`;
+}
+
 type Merged = SearchContent["merged"][number];
 type MergedRecord = Merged["records"][number];
 
@@ -111,8 +151,16 @@ export function SearchScene({ data, live }: { data: SearchContent; live: boolean
   const bySource = (sourceId: string) => data.queries.reduce((a, q) => a + (data.cells[`${q.id}:${sourceId}`] ?? 0), 0);
   // The planner usually gives three angles; it may give more.
   const angles = Math.max(3, data.strategies.length);
+  const cellErrors = data.cellErrors ?? {};
   const trouble = data.sources
-    .map((s) => sourceTrouble(s.name, data.collected?.per_source?.[s.id]))
+    .map((s) =>
+      data.collected
+        ? sourceTrouble(s.name, data.collected.per_source?.[s.id])
+        : liveTrouble(
+            s.name,
+            data.queries.map((q) => cellErrors[`${q.id}:${s.id}`]).filter((e): e is BatchError => Boolean(e)),
+          ),
+    )
     .filter((t): t is string => Boolean(t));
   const merging = data.merged.length > 0 || Boolean(data.collected);
   // A shortlist you rejected sends the run back here; the new search replaces the old one on this screen.
@@ -267,6 +315,7 @@ export function SearchScene({ data, live }: { data: SearchContent; live: boolean
                           {data.sources.map((s, i) => {
                             const v = row[i];
                             const key = `${q.id}:${s.id}`;
+                            const failed = v === 0 ? cellErrors[key] : undefined;
                             return (
                               <td key={s.id} data-cursor={`cell:${key}`} className="px-0.5 py-0.5 text-right">
                                 {v === undefined ? (
@@ -274,6 +323,13 @@ export function SearchScene({ data, live }: { data: SearchContent; live: boolean
                                 ) : v === null ? (
                                   <span className="flex justify-end px-2 py-1.5">
                                     <PulseDot className={SOURCE_TONE[s.id]} />
+                                  </span>
+                                ) : failed ? (
+                                  <span
+                                    title={failedWhy(s.name, failed)}
+                                    className="ml-auto block w-fit min-w-10 rounded-md bg-amber-500/10 px-2 py-1 text-right text-[11px] text-amber-700 dark:text-amber-400"
+                                  >
+                                    {FAILED_LABEL[failed.reason] ?? "failed"}
                                   </span>
                                 ) : (
                                   <motion.span
