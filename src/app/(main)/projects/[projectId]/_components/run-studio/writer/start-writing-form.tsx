@@ -1,21 +1,20 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import Link from "next/link";
-
-import { KeyRound } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Switch } from "@/components/ui/switch";
+import { useLlmChoice } from "@/hooks/use-shared-llm";
 import { useCreateWriting } from "@/hooks/use-writings";
 import type { Writing, WritingKind, WritingLanguage } from "@/lib/api/services/writer-types";
-import { getLlmSettings } from "@/lib/llm/settings";
 
 import { perform } from "../../workspace-ui";
+import { LlmChoiceLine, LlmKeyNotice } from "../llm-choice";
 import { KIND_LABEL } from "./writer-helpers";
 
 const LANGUAGES: { value: WritingLanguage; label: string }[] = [
@@ -23,7 +22,7 @@ const LANGUAGES: { value: WritingLanguage; label: string }[] = [
   { value: "vi", label: "Vietnamese" },
 ];
 
-/** Starts a writing from a completed run, with the model the app's Language model settings name. */
+/** Starts a writing from a completed run, with the person's own 9router key or else the lab's shared one. */
 export function StartWritingForm({
   projectId,
   runId,
@@ -40,30 +39,10 @@ export function StartWritingForm({
   const [language, setLanguage] = useState<WritingLanguage>("en");
   const [title, setTitle] = useState("");
   const [review, setReview] = useState(true);
-  // The settings live in this browser only, so they are read after the first render and again whenever the user
-  // comes back to this tab (they may have just added a key in Settings). Only the model name and whether a key
-  // exists are kept: the key itself is read when the request is made and never held by this component.
-  const [llm, setLlm] = useState<{ model: string; hasKey: boolean } | null>(null);
-  useEffect(() => {
-    const read = () => {
-      const settings = getLlmSettings();
-      setLlm((current) =>
-        current?.model === settings.model && current.hasKey === Boolean(settings.key)
-          ? current
-          : { model: settings.model, hasKey: Boolean(settings.key) },
-      );
-    };
-    read();
-    window.addEventListener("focus", read);
-    window.addEventListener("storage", read);
-    document.addEventListener("visibilitychange", read);
-    return () => {
-      window.removeEventListener("focus", read);
-      window.removeEventListener("storage", read);
-      document.removeEventListener("visibilitychange", read);
-    };
-  }, []);
-  const ready = Boolean(llm?.hasKey);
+  // Only the model name and which 9router a writing will use are known here: the personal key is read from this
+  // browser when the request is made, and the lab's shared key never leaves the server.
+  const llm = useLlmChoice();
+  const ready = llm.source === "personal" || llm.source === "shared";
 
   const submit = async () => {
     const created = await perform(
@@ -150,25 +129,14 @@ export function StartWritingForm({
         </div>
       </div>
 
-      {llm && !ready ? (
-        <div className="flex items-start gap-2.5 rounded-xl border border-amber-500/30 bg-amber-500/5 px-3.5 py-3 text-sm">
-          <KeyRound className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
-          <p className="text-muted-foreground">
-            Add your 9router key first.{" "}
-            <Link href="/settings" className="font-medium text-foreground underline underline-offset-4">
-              Open Language model settings
-            </Link>
-          </p>
-        </div>
-      ) : (
-        llm && (
-          <p className="text-muted-foreground text-xs">
-            Model: <b className="font-medium text-foreground">{llm.model}</b>.{" "}
-            <Link href="/settings" className="underline underline-offset-4">
-              Change in Language model settings
-            </Link>
-          </p>
-        )
+      <LlmKeyNotice choice={llm} />
+      {ready && (
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+          <LlmChoiceLine choice={llm} />
+          <Link href="/settings" className="text-muted-foreground underline underline-offset-4">
+            Change in Language model settings
+          </Link>
+        </p>
       )}
 
       <div className="flex justify-end gap-2">
