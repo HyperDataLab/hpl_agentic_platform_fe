@@ -1,7 +1,8 @@
+import { isCancel } from "axios";
+
 import { type LlmPayload, toLlmPayload, withoutPersonalKey } from "@/lib/llm/settings";
 import type { Verdict, VerdictLabel } from "@/lib/run-stream/contract";
 import { isVerdictLabel, type VerdictDisplay, verdictDisplay } from "@/lib/run-stream/verdict-label";
-import { ApiError } from "@/types/api";
 
 import apiService from "../core";
 import { runPath } from "../request";
@@ -140,12 +141,6 @@ export function toUploadedFigures(doc: unknown): UploadedFigure[] {
   });
 }
 
-/** An older worker refuses `kind=external` with a 400: it has no uploaded results, so there are none to list. */
-const noneOnOlderWorker = (error: unknown): RunItem[] => {
-  if (error instanceof ApiError && error.status === 400) return [];
-  throw error;
-};
-
 /** Newest first, by when the run was created. */
 const newestFirst = (a: RunItem, b: RunItem) => b.created_at.localeCompare(a.created_at);
 
@@ -168,7 +163,10 @@ export const fetchExperiments = {
   listStageTwo: async (projectId: string, parent?: string, signal?: AbortSignal): Promise<RunItem[]> => {
     const [experiments, external] = await Promise.all([
       fetchExperiments.list(projectId, parent, signal),
-      fetchExperiments.listExternal(projectId, parent, signal).catch(noneOnOlderWorker),
+      fetchExperiments.listExternal(projectId, parent, signal).catch((error: unknown) => {
+        if (signal?.aborted || isCancel(error) || (error instanceof Error && error.name === "AbortError")) throw error;
+        return [];
+      }),
     ]);
     return [...experiments, ...external].sort(newestFirst);
   },

@@ -65,6 +65,7 @@ export interface ExternalRunCreated {
 export interface ExternalUploadResult {
   erp_id: string;
   runs: ExternalRunCreated[];
+  reused: boolean;
 }
 
 export const MAX_FIGURES = 4;
@@ -72,6 +73,12 @@ export const MAX_FIGURE_BYTES = 2 * 1024 * 1024;
 
 const externalResultsPath = (projectId: string, researchRunId: string) =>
   `${runPath(projectId, researchRunId)}/external-results`;
+
+export function figureContentType(file: File): "image/png" | "image/svg+xml" | undefined {
+  if (file.type) return file.type === "image/png" || file.type === "image/svg+xml" ? file.type : undefined;
+  if (/\.png$/i.test(file.name)) return "image/png";
+  if (/\.svg$/i.test(file.name)) return "image/svg+xml";
+}
 
 /**
  * The request body: the upload as JSON when there are no files, or else `multipart/form-data` with the upload as a
@@ -84,7 +91,11 @@ export function toUploadBody(upload: ExternalUpload, files: ExternalUploadFiles 
   const { values, ...header } = upload;
   form.append("upload", JSON.stringify(files.values ? header : { ...header, values }));
   if (files.values) form.append("values", files.values, files.values.name);
-  for (const figure of figures) form.append("figures", figure.file, figure.file.name);
+  for (const { file } of figures) {
+    const contentType = figureContentType(file);
+    const part = !file.type && contentType ? new Blob([file], { type: contentType }) : file;
+    form.append("figures", part, file.name);
+  }
   if (figures.length) form.append("captions", JSON.stringify(figures.map((figure) => figure.caption)));
   return form;
 }
@@ -92,32 +103,36 @@ export function toUploadBody(upload: ExternalUpload, files: ExternalUploadFiles 
 /** Figures and a CSV can take longer than a plain call. */
 const UPLOAD_TIMEOUT = 120_000;
 
+async function postUpload(
+  projectId: string,
+  researchRunId: string,
+  body: Record<string, unknown> | ExternalUpload | FormData,
+  idempotencyKey: string,
+): Promise<ExternalUploadResult> {
+  const response = await apiService.post<Omit<ExternalUploadResult, "reused">>(
+    externalResultsPath(projectId, researchRunId),
+    body,
+    { timeout: UPLOAD_TIMEOUT, headers: { "Idempotency-Key": idempotencyKey } },
+  );
+  return { ...response.data, reused: response.status === 200 };
+}
+
 /**
  * Results of experiments run outside the platform for a completed research run: an Experiment Result Package, or the
  * simple upload for one hypothesis.
  */
 export const fetchExternalResults = {
   /** Uploads simple results; the worker answers with the new external run, already completed. */
-  upload: async (
+  upload: (
     projectId: string,
     researchRunId: string,
     upload: ExternalUpload,
+    idempotencyKey: string,
     files?: ExternalUploadFiles,
-  ): Promise<ExternalUploadResult> =>
-    (
-      await apiService.post<ExternalUploadResult>(
-        externalResultsPath(projectId, researchRunId),
-        toUploadBody(upload, files),
-        { timeout: UPLOAD_TIMEOUT },
-      )
-    ).data,
+  ) => postUpload(projectId, researchRunId, toUploadBody(upload, files), idempotencyKey),
   /** Uploads an Experiment Result Package (`platform.experiment_result/v1`) as it is, as the JSON body. */
-  uploadErp: async (projectId: string, researchRunId: string, erp: Record<string, unknown>) =>
-    (
-      await apiService.post<ExternalUploadResult>(externalResultsPath(projectId, researchRunId), erp, {
-        timeout: UPLOAD_TIMEOUT,
-      })
-    ).data,
+  uploadErp: (projectId: string, researchRunId: string, erp: Record<string, unknown>, idempotencyKey: string) =>
+    postUpload(projectId, researchRunId, erp, idempotencyKey),
   /** The external runs of one research run. */
   list: async (projectId: string, researchRunId: string, signal?: AbortSignal): Promise<RunItem[]> =>
     (

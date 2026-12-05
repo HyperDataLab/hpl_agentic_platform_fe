@@ -58,7 +58,7 @@ export interface UploadForm {
   code_url: string;
 }
 
-export type UploadField = keyof UploadForm | "figures";
+export type UploadField = keyof UploadForm | "figures" | "values";
 
 export const emptyUploadForm = (hypothesis = ""): UploadForm => ({
   hypothesis,
@@ -173,46 +173,79 @@ export function buildUpload(form: UploadForm, numbers: { values?: unknown; summa
 
 // ---------- CSV ----------
 
-/** Every row of a CSV text, with quoted cells (escaped quotes, commas and line breaks inside quotes). */
-export function parseCsv(text: string): string[][] {
-  const csv = text.replace(/^\uFEFF/, "");
-  const rows: string[][] = [];
+const MAX_CSV_ROWS = 100_000;
+// The default field size limit of the engine's Python CSV reader.
+const MAX_CSV_FIELD_SIZE = 131_072;
+
+/** Matches Python's strict CSV reader, including blank records and physical lines for syntax errors. */
+function* parseCsv(text: string): Generator<string[] | { invalidLine: number }> {
   let row: string[] = [];
   let cell = "";
-  let quoted = false;
-  for (let i = 0; i < csv.length; i++) {
-    const c = csv[i];
-    if (c === '"') {
-      if (quoted && csv[i + 1] === '"') {
-        cell += '"';
-        i++;
-      } else quoted = !quoted;
-    } else if (c === "," && !quoted) {
-      row.push(cell);
-      cell = "";
-    } else if ((c === "\n" || c === "\r") && !quoted) {
-      if (c === "\r" && csv[i + 1] === "\n") i++;
-      row.push(cell);
-      rows.push(row);
-      row = [];
-      cell = "";
-    } else cell += c;
+  let size = 0;
+  let lineNumber = 0;
+  let state: "start" | "unquoted" | "quoted" | "closed" = "start";
+  for (const [line, content, ending] of text.replace(/^\uFEFF/, "").matchAll(/([^\r\n]*)(\r\n|[\r\n]|$)/g)) {
+    if (!line) break;
+    lineNumber++;
+    for (const char of content) {
+      if (state === "quoted") {
+        if (char === '"') {
+          state = "closed";
+          continue;
+        }
+      } else if (char === ",") {
+        row.push(cell);
+        cell = "";
+        size = 0;
+        state = "start";
+        continue;
+      } else if (char === '"' && state !== "unquoted") {
+        const escaped = state === "closed";
+        state = "quoted";
+        if (!escaped) continue;
+      } else if (state === "closed") {
+        yield { invalidLine: lineNumber };
+        return;
+      } else {
+        state = "unquoted";
+      }
+      cell += char;
+      if (++size > MAX_CSV_FIELD_SIZE) {
+        yield { invalidLine: lineNumber };
+        return;
+      }
+    }
+    if (state === "quoted") {
+      size += ending.length;
+      if (size > MAX_CSV_FIELD_SIZE) {
+        yield { invalidLine: lineNumber };
+        return;
+      }
+      cell += ending;
+      continue;
+    }
+    yield row.length || state !== "start" ? [...row, cell] : [];
+    row = [];
+    cell = "";
+    size = 0;
+    state = "start";
   }
-  if (cell || row.length) rows.push([...row, cell]);
-  // Blank lines carry nothing.
-  return rows.filter((r) => r.some((value) => value.trim() !== ""));
+  if (state === "quoted") yield { invalidLine: lineNumber };
 }
+
+type CsvValue = number | string;
 
 /** Raw values as a file gives them: numbers where a cell is one, the cell's text where it is not. */
 export interface RawValues {
-  units?: unknown[];
-  baseline?: unknown;
-  treatment?: unknown;
+  units?: string[];
+  baseline: CsvValue[];
+  treatment: CsvValue[];
 }
 
-const cellValue = (cell: string): number | string => {
-  const trimmed = cell.trim();
-  const number = trimmed === "" ? Number.NaN : Number(trimmed);
+const cellValue = (cell: string): CsvValue => {
+  const trimmed = cell.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "");
+  if (!/^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$/.test(trimmed)) return cell;
+  const number = Number(trimmed);
   return Number.isFinite(number) ? number : cell;
 };
 
@@ -221,43 +254,55 @@ const cellValue = (cell: string): number | string => {
  * `baseline` or `treatment`. Cells that are not numbers are kept as text, so the preview can point at them.
  */
 export function valuesFromCsv(text: string, design: ExternalDesign): { values: RawValues; problems: UploadProblem[] } {
-  const [header, ...rows] = parseCsv(text);
+  const rows = parseCsv(text);
+  const header = rows.next().value;
+  const values: RawValues = { baseline: [], treatment: [] };
   const problems: UploadProblem[] = [];
-  if (!header) return { values: { baseline: [], treatment: [] }, problems: [{ message: "The CSV file is empty." }] };
-  const names = header.map((name) => name.trim().toLowerCase());
-  if (design === "paired") {
-    const [u, b, t] = ["unit", "baseline", "treatment"].map((name) => names.indexOf(name));
-    if (b < 0 || t < 0)
-      return {
-        values: { baseline: [], treatment: [] },
-        problems: [{ message: "A paired CSV needs the columns unit (optional), baseline and treatment." }],
-      };
-    const values: RawValues = {
-      ...(u >= 0 ? { units: rows.map((r) => (r[u] ?? "").trim()) } : {}),
-      baseline: rows.map((r) => cellValue(r[b] ?? "")),
-      treatment: rows.map((r) => cellValue(r[t] ?? "")),
-    };
+  const addProblem = (field: string, message: string) => problems.push({ field, message });
+  if (header && !Array.isArray(header)) {
+    addProblem(`files.csv[${header.invalidLine}]`, "invalid CSV row");
     return { values, problems };
   }
-  const [a, v] = ["arm", "value"].map((name) => names.indexOf(name));
-  if (a < 0 || v < 0)
-    return {
-      values: { baseline: [], treatment: [] },
-      problems: [{ message: "An independent CSV needs the columns arm and value." }],
-    };
-  const baseline: unknown[] = [];
-  const treatment: unknown[] = [];
-  rows.forEach((r, i) => {
-    const arm = (r[a] ?? "").trim().toLowerCase();
-    if (arm === "baseline") baseline.push(cellValue(r[v] ?? ""));
-    else if (arm === "treatment") treatment.push(cellValue(r[v] ?? ""));
-    else
-      problems.push({
-        field: "values",
-        message: `Row ${i + 2}: arm is "${(r[a] ?? "").trim()}", not baseline or treatment.`,
-      });
-  });
-  return { values: { baseline, treatment }, problems };
+  const headers =
+    design === "independent"
+      ? [["arm", "value"]]
+      : [
+          ["baseline", "treatment"],
+          ["unit", "baseline", "treatment"],
+        ];
+  if (
+    !header ||
+    !headers.some((expected) => expected.length === header.length && expected.every((name, i) => name === header[i]))
+  ) {
+    addProblem("files.csv", `expected CSV header ${headers.map((names) => names.join(",")).join(" or ")}`);
+    return { values, problems };
+  }
+  if (header[0] === "unit") values.units = [];
+  let rowNumber = 0;
+  for (const row of rows) {
+    if (!Array.isArray(row)) {
+      addProblem(`files.csv[${row.invalidLine}]`, "invalid CSV row");
+      break;
+    }
+    if (++rowNumber > MAX_CSV_ROWS) {
+      addProblem("files.csv", `must contain at most ${MAX_CSV_ROWS} data rows`);
+      break;
+    }
+    if (row.length !== header.length) {
+      addProblem(`files.csv[${rowNumber}]`, `expected ${header.length} columns`);
+      continue;
+    }
+    if (design === "independent") {
+      const [arm, value] = row;
+      if (arm === "baseline" || arm === "treatment") values[arm].push(cellValue(value));
+      else addProblem(`files.csv[${rowNumber}].arm`, "must be baseline or treatment");
+    } else {
+      values.units?.push(row[0]);
+      values.baseline.push(cellValue(row[row.length - 2]));
+      values.treatment.push(cellValue(row[row.length - 1]));
+    }
+  }
+  return { values, problems };
 }
 
 // ---------- preview ----------
@@ -455,15 +500,16 @@ export interface SplitErrors {
   rest: UploadProblem[];
 }
 
-/** Maps the worker's field errors (`values.treatment[3]`, `arms.baseline`, `figures[1]`…) to the form's fields. */
-export function splitFieldErrors(errors: readonly UploadProblem[]): SplitErrors {
+/** Maps the worker's field errors to the controls that can address them. */
+export function splitFieldErrors(errors: readonly UploadProblem[], existingHypothesis = false): SplitErrors {
   const fields: SplitErrors["fields"] = {};
   const rest: UploadProblem[] = [];
   for (const error of errors) {
-    const path = (error.field ?? "").replace(/^upload\./, "");
-    const field: UploadField | undefined = /^(figures|captions)(\[\d+\])?(\.|$)/.test(path)
-      ? "figures"
-      : FORM_FIELDS[path];
+    const path = (error.field ?? "").replace(/^upload\./, "").replace(/^files\./, "");
+    let field: UploadField | undefined = FORM_FIELDS[path];
+    if (/^(figures|captions)(\[|\.|$)/.test(path)) field = "figures";
+    else if (/^csv(\[|\.|$)/.test(path)) field = "values";
+    else if (existingHypothesis && path.startsWith("hypothesis.")) field = "hypothesis";
     if (field) fields[field] = [...(fields[field] ?? []), error.message];
     else rest.push(error.field ? { field: path, message: error.message } : { message: error.message });
   }
@@ -471,7 +517,7 @@ export function splitFieldErrors(errors: readonly UploadProblem[]): SplitErrors 
 }
 
 const FALLBACK: Record<string, string> = {
-  INVALID_UPLOAD: "The upload has problems. They are marked in the form.",
+  INVALID_UPLOAD: "The upload has problems.",
   HYPOTHESIS_NOT_FOUND:
     "This research run has no hypothesis with that id. Pick one of its hypotheses or write a new one.",
   RUN_NOT_COMPLETED: "The research run has not completed yet. Upload results once it has finished.",
@@ -488,7 +534,7 @@ export function uploadErrorMessage(error: unknown): string {
   const fallback = FALLBACK[error.code];
   // A bare code (`{ error: "run_not_completed" }`) comes back as the message: it is no sentence.
   const sentence = error.message && error.message.toUpperCase() !== error.code ? error.message : null;
-  if (fallback) return sentence && error.code !== "INVALID_UPLOAD" ? sentence : fallback;
+  if (fallback) return sentence ?? fallback;
   return error.message || "The results could not be uploaded. Please try again.";
 }
 

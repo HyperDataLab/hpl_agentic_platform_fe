@@ -1,21 +1,13 @@
 "use client";
 
-import { type ReactNode, useId, useRef, useState } from "react";
+import { type ReactNode, useId, useMemo, useRef, useState } from "react";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { FileJson, FileSpreadsheet, ImagePlus, X } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
-import {
-  Field,
-  FieldDescription,
-  FieldError,
-  FieldGroup,
-  FieldLabel,
-  FieldLegend,
-  FieldSet,
-} from "@/components/ui/field";
+import { Field, FieldDescription, FieldGroup, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
@@ -28,6 +20,7 @@ import {
   type ExternalUploadFiles,
   type ExternalUploadResult,
   fetchExternalResults,
+  figureContentType,
   MAX_FIGURE_BYTES,
   MAX_FIGURES,
 } from "@/lib/api/services/fetch-external-results";
@@ -62,6 +55,7 @@ const EXAMPLES = "/examples/external-results";
 /** Example files, the Experiment Result Package first. */
 const EXAMPLE_FILES = [
   { file: "erp-dropout.json", label: "Experiment Result Package (dropout study)" },
+  { file: "erp-fl.json", label: "Experiment Result Package (federated learning)" },
   { file: "paired-raw.json", label: "Paired values" },
   { file: "independent-raw.json", label: "Independent groups, new hypothesis" },
   { file: "summary-only.json", label: "Summary only" },
@@ -90,7 +84,14 @@ const number = (value: unknown) =>
   typeof value === "number" && Number.isFinite(value)
     ? value.toLocaleString("en-US", { maximumFractionDigits: 4 })
     : "—";
-const isFigure = (file: File) => /\.(png|svg)$/i.test(file.name) || ["image/png", "image/svg+xml"].includes(file.type);
+const CAPTION_MAX_LENGTH = 300;
+const CAPTION_ERROR = `Each figure needs a caption from 1 to ${CAPTION_MAX_LENGTH} characters.`;
+const trimCaption = (caption: string) => caption.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "");
+const validCaption = (caption: string) =>
+  caption.length > 0 &&
+  [...caption].length <= CAPTION_MAX_LENGTH &&
+  !caption.includes("\0") &&
+  !/[\uD800-\uDFFF]/u.test(caption);
 
 /** A file picked with a button: its name, and a way to take it out again. */
 function FilePick({
@@ -161,25 +162,13 @@ function FilePick({
   );
 }
 
-function ProblemList({
-  title,
-  problems,
-  tone,
-}: {
-  title: string;
-  problems: UploadProblem[];
-  tone: "local" | "server";
-}) {
+function ProblemList({ title, problems }: { title: string; problems: UploadProblem[] }) {
   if (problems.length === 0) return null;
   const shown = problems.slice(0, 12);
   return (
     <div
-      role={tone === "server" ? "alert" : "status"}
-      className={
-        tone === "server"
-          ? "flex flex-col gap-1 rounded-lg bg-destructive/10 px-3 py-2 text-destructive text-xs"
-          : "flex flex-col gap-1 rounded-lg bg-amber-500/10 px-3 py-2 text-amber-900 text-xs dark:text-amber-200"
-      }
+      role="status"
+      className="flex flex-col gap-1 rounded-lg bg-amber-500/10 px-3 py-2 text-amber-900 text-xs dark:text-amber-200"
     >
       <b className="font-medium">{title}</b>
       <ul className="ml-4 flex list-disc flex-col gap-0.5">
@@ -268,7 +257,7 @@ function Preview({ preview, source }: { preview: NumbersPreview; source: string 
           </Table>
         </div>
       )}
-      <ProblemList title="Check before sending" problems={preview.problems} tone="local" />
+      <ProblemList title="Check before sending" problems={preview.problems} />
     </section>
   );
 }
@@ -366,7 +355,7 @@ function ErpSummary({ preview, source }: { preview: ErpPreview; source: string }
           </ul>
         </div>
       )}
-      <ProblemList title="Check before sending" problems={preview.problems} tone="local" />
+      <ProblemList title="Check before sending" problems={preview.problems} />
     </section>
   );
 }
@@ -400,27 +389,36 @@ export function UploadResultsDialog({
   const [json, setJson] = useState<JsonPick | null>(null);
   const [csv, setCsv] = useState<{ file: File; text: string } | null>(null);
   const [figures, setFigures] = useState<FigurePick[]>([]);
-  const [errors, setErrors] = useState<SplitErrors | null>(null);
+  const [errors, setErrors] = useState<SplitErrors["fields"]>({});
   const figureInput = useRef<HTMLInputElement>(null);
   const figureKey = useRef(0);
+  const attempt = useRef<{ draft: readonly unknown[]; key: string } | null>(null);
+  const keyForSubmission = (...draft: unknown[]) => {
+    const previous = attempt.current;
+    if (previous?.draft.length === draft.length && draft.every((value, i) => value === previous.draft[i]))
+      return previous.key;
+    const key = crypto.randomUUID();
+    attempt.current = { draft, key };
+    return key;
+  };
   const upload = useMutation({
     mutationFn: (
-      request: { erp: Record<string, unknown> } | { body: ReturnType<typeof buildUpload>; files: ExternalUploadFiles },
+      request: { key: string } & (
+        | { erp: Record<string, unknown> }
+        | { body: ReturnType<typeof buildUpload>; files: ExternalUploadFiles }
+      ),
     ) =>
       "erp" in request
-        ? fetchExternalResults.uploadErp(projectId, runId, request.erp)
-        : fetchExternalResults.upload(projectId, runId, request.body, request.files),
+        ? fetchExternalResults.uploadErp(projectId, runId, request.erp, request.key)
+        : fetchExternalResults.upload(projectId, runId, request.body, request.key, request.files),
     retry: false,
   });
   const pending = upload.isPending;
 
   const id = (name: string) => `${ids}-${name}`;
-  const fieldErrors = (field: UploadField) => errors?.fields[field]?.map((message) => ({ message }));
-  const invalid = (field: UploadField) => Boolean(errors?.fields[field]?.length);
+  const invalid = (field: UploadField) => Boolean(errors[field]?.length);
   const clearError = (field: UploadField) =>
-    setErrors((current) =>
-      current?.fields[field] ? { ...current, fields: { ...current.fields, [field]: [] } } : current,
-    );
+    setErrors((current) => (current[field]?.length ? { ...current, [field]: [] } : current));
   const update = <K extends keyof UploadForm>(key: K, value: UploadForm[K]) => {
     setForm((current) => ({ ...current, [key]: value }));
     clearError(key);
@@ -442,14 +440,20 @@ export function UploadResultsDialog({
     : null;
 
   // The numbers: a CSV replaces the values of the JSON file; a summary comes only from the JSON file.
-  const csvRead = csv ? valuesFromCsv(csv.text, form.design) : null;
+  const csvText = csv?.text;
+  const design = form.design;
+  const csvPreview = useMemo(() => {
+    if (csvText === undefined) return null;
+    const { values, problems } = valuesFromCsv(csvText, design);
+    const preview = previewValues(values, design);
+    return { ...preview, problems: [...problems, ...preview.problems] };
+  }, [csvText, design]);
   const jsonValues = json?.doc?.values;
   const jsonSummary = json?.doc?.summary;
   let preview: NumbersPreview | null = null;
   let source = "";
-  if (csvRead && csv) {
-    const values = previewValues(csvRead.values, form.design);
-    preview = { ...values, problems: [...csvRead.problems, ...values.problems] };
+  if (csvPreview && csv) {
+    preview = csvPreview;
     source = csv.file.name;
   } else if (json && jsonValues !== undefined) {
     preview = previewValues(jsonValues, form.design);
@@ -468,7 +472,7 @@ export function UploadResultsDialog({
     setJson({ name: file.name, ...read });
     if (read.doc && !isErpDoc(read.doc))
       setForm((current) => formFromUpload(read.doc as Record<string, unknown>, current));
-    setErrors(null);
+    setErrors({});
   };
 
   const pickCsv = async (file: File) => {
@@ -476,8 +480,13 @@ export function UploadResultsDialog({
       toast.error("The CSV file is too large: up to 2 MB.");
       return;
     }
-    setCsv({ file, text: await file.text() });
-    setErrors(null);
+    try {
+      const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(await file.arrayBuffer());
+      setCsv({ file, text });
+      clearError("values");
+    } catch {
+      toast.error("Choose a CSV file containing UTF-8 text.");
+    }
   };
 
   const addFigures = (list: FileList | null) => {
@@ -486,7 +495,7 @@ export function UploadResultsDialog({
     const room = MAX_FIGURES - figures.length;
     if (picked.length > room) toast.error(`Up to ${MAX_FIGURES} figures can go with the results.`);
     const kept = picked.slice(0, Math.max(0, room)).filter((file) => {
-      if (!isFigure(file)) {
+      if (!figureContentType(file)) {
         toast.error("Figures must be PNG or SVG files.", { description: file.name });
         return false;
       }
@@ -505,8 +514,9 @@ export function UploadResultsDialog({
     await queryClient.invalidateQueries({ queryKey: projectKeys.experiments(projectId) });
     // The upload has been stored either way: an answer of another shape must not read as a failure.
     const runs: ExternalUploadResult["runs"] = Array.isArray(created.runs) ? created.runs : [];
-    const title =
-      runs.length === 1 ? `Results uploaded for ${runs[0].hypothesis_id}.` : `Results uploaded: ${runs.length} runs.`;
+    let title = `Results uploaded: ${runs.length} runs.`;
+    if (created.reused) title = "These results were already uploaded";
+    else if (runs.length === 1) title = `Results uploaded for ${runs[0].hypothesis_id}.`;
     toast.success(title, {
       description:
         runs
@@ -519,11 +529,11 @@ export function UploadResultsDialog({
 
   const failed = (error: unknown, inForm: boolean) => {
     if (error instanceof ApiError && error.code === "INVALID_UPLOAD") {
-      setErrors(inForm ? splitFieldErrors(error.details) : { fields: {}, rest: [...error.details] });
-      const count = error.details.length;
-      toast.error(uploadErrorMessage(error), {
-        description: count ? `${count} ${count === 1 ? "problem" : "problems"} to fix.` : undefined,
-      });
+      if (inForm) setErrors(splitFieldErrors(error.details, form.hypothesis !== NEW_HYPOTHESIS).fields);
+      const details = error.details.slice(0, 3).map(({ field, message }) => (field ? `${field}: ${message}` : message));
+      const remaining = error.details.length - details.length;
+      if (remaining) details.push(`${remaining} more ${remaining === 1 ? "problem" : "problems"}.`);
+      toast.error(uploadErrorMessage(error), { description: details.join(" · ") || undefined });
     } else toast.error(uploadErrorMessage(error));
   };
 
@@ -532,9 +542,9 @@ export function UploadResultsDialog({
       toast.error("This package is missing parts. Check the problems listed in the preview.");
       return false;
     }
-    setErrors(null);
+    setErrors({});
     try {
-      await announce(await upload.mutateAsync({ erp: doc }));
+      await announce(await upload.mutateAsync({ erp: doc, key: keyForSubmission(doc) }));
       return true;
     } catch (error) {
       failed(error, false);
@@ -553,13 +563,22 @@ export function UploadResultsDialog({
       return false;
     }
     const body = buildUpload(form, csv ? {} : { values: jsonValues, summary: jsonSummary });
+    const preparedFigures = figures.map(({ file, caption }) => ({ file, caption: trimCaption(caption) }));
+    const missingCaption = preparedFigures.findIndex(({ caption }) => !validCaption(caption));
+    if (missingCaption !== -1) {
+      setErrors((current) => ({ ...current, figures: [CAPTION_ERROR] }));
+      toast.error(CAPTION_ERROR, { description: preparedFigures[missingCaption].file.name });
+      document.getElementById(id(`caption-${figures[missingCaption].key}`))?.focus();
+      return false;
+    }
     const files: ExternalUploadFiles = {
       values: csv?.file ?? null,
-      figures: figures.map((figure) => ({ file: figure.file, caption: figure.caption.trim() })),
+      figures: preparedFigures,
     };
-    setErrors(null);
+    setErrors({});
     try {
-      await announce(await upload.mutateAsync({ body, files }));
+      const key = keyForSubmission(form, json, csv, figures);
+      await announce(await upload.mutateAsync({ body, files, key }));
       return true;
     } catch (error) {
       failed(error, true);
@@ -616,7 +635,7 @@ export function UploadResultsDialog({
                 </a>
               ))}
             </FieldDescription>
-            {json && <ProblemList title="This file has problems" problems={json.problems} tone="local" />}
+            {json && <ProblemList title="This file has problems" problems={json.problems} />}
           </Field>
         </FieldSet>
 
@@ -624,7 +643,6 @@ export function UploadResultsDialog({
           <FieldSet>
             <FieldLegend>Package</FieldLegend>
             <ErpSummary preview={erp} source={json.name} />
-            {errors && <ProblemList title="The server found these problems" problems={errors.rest} tone="server" />}
           </FieldSet>
         ) : (
           <>
@@ -660,7 +678,6 @@ export function UploadResultsDialog({
                     This run has no hypothesis {form.hypothesis}. Pick one of its hypotheses.
                   </FieldDescription>
                 )}
-                <FieldError errors={fieldErrors("hypothesis")} />
               </Field>
               {form.hypothesis === NEW_HYPOTHESIS && (
                 <>
@@ -671,7 +688,6 @@ export function UploadResultsDialog({
                       placeholder="What the experiment tests, in one sentence"
                       {...text("statement")}
                     />
-                    <FieldError errors={fieldErrors("statement")} />
                   </Field>
                   <Field data-invalid={invalid("prediction") || undefined}>
                     <FieldLabel htmlFor={id("prediction")}>Prediction for treatment − baseline</FieldLabel>
@@ -688,7 +704,6 @@ export function UploadResultsDialog({
                         </NativeSelectOption>
                       ))}
                     </NativeSelect>
-                    <FieldError errors={fieldErrors("prediction")} />
                   </Field>
                   <Field data-invalid={invalid("falsification_text") || undefined}>
                     <FieldLabel htmlFor={id("falsification_text")}>Wrong if</FieldLabel>
@@ -697,7 +712,6 @@ export function UploadResultsDialog({
                       placeholder="The result that would show it wrong"
                       {...text("falsification_text")}
                     />
-                    <FieldError errors={fieldErrors("falsification_text")} />
                   </Field>
                 </>
               )}
@@ -709,27 +723,24 @@ export function UploadResultsDialog({
                 <Field data-invalid={invalid("metric") || undefined}>
                   <FieldLabel htmlFor={id("metric")}>Metric</FieldLabel>
                   <Input placeholder="top-1 test accuracy" {...text("metric")} />
-                  <FieldError errors={fieldErrors("metric")} />
                 </Field>
                 <Field data-invalid={invalid("unit") || undefined}>
                   <FieldLabel htmlFor={id("unit")}>Unit</FieldLabel>
                   <Input placeholder="percentage points, or unitless" {...text("unit")} />
-                  <FieldError errors={fieldErrors("unit")} />
                 </Field>
                 <Field data-invalid={invalid("arm_baseline") || undefined}>
                   <FieldLabel htmlFor={id("arm_baseline")}>Baseline arm</FieldLabel>
                   <Input placeholder="FedAvg" {...text("arm_baseline")} />
-                  <FieldError errors={fieldErrors("arm_baseline")} />
                 </Field>
                 <Field data-invalid={invalid("arm_treatment") || undefined}>
                   <FieldLabel htmlFor={id("arm_treatment")}>Treatment arm</FieldLabel>
                   <Input placeholder="FedProx (mu = 0.01)" {...text("arm_treatment")} />
-                  <FieldError errors={fieldErrors("arm_treatment")} />
                 </Field>
                 <Field data-invalid={invalid("design") || undefined}>
                   <FieldLabel id={id("design-label")}>Design</FieldLabel>
                   <RadioGroup
                     aria-labelledby={id("design-label")}
+                    aria-invalid={invalid("design") || undefined}
                     value={form.design}
                     onValueChange={(value) => update("design", value as ExternalDesign)}
                     className="grid grid-cols-2 gap-2"
@@ -751,7 +762,6 @@ export function UploadResultsDialog({
                     ))}
                   </RadioGroup>
                   <FieldDescription>Paired: both arms measured on the same units, such as seeds.</FieldDescription>
-                  <FieldError errors={fieldErrors("design")} />
                 </Field>
                 <Field data-invalid={invalid("data_origin") || undefined}>
                   <FieldLabel htmlFor={id("data_origin")}>Data origin</FieldLabel>
@@ -772,7 +782,6 @@ export function UploadResultsDialog({
                     ))}
                   </NativeSelect>
                   <FieldDescription>Synthetic data is judged as a simulation.</FieldDescription>
-                  <FieldError errors={fieldErrors("data_origin")} />
                 </Field>
               </div>
               <Field data-invalid={invalid("dataset_description") || undefined}>
@@ -782,7 +791,6 @@ export function UploadResultsDialog({
                   placeholder="What the data is, where it comes from, how it was split"
                   {...text("dataset_description")}
                 />
-                <FieldError errors={fieldErrors("dataset_description")} />
               </Field>
               <Field data-invalid={invalid("method_description") || undefined}>
                 <FieldLabel htmlFor={id("method_description")}>Method</FieldLabel>
@@ -791,7 +799,6 @@ export function UploadResultsDialog({
                   placeholder="How the experiment was run, and what one value measures"
                   {...text("method_description")}
                 />
-                <FieldError errors={fieldErrors("method_description")} />
               </Field>
               <div className="grid gap-4 sm:grid-cols-2">
                 <Field data-invalid={invalid("tool") || undefined}>
@@ -799,21 +806,19 @@ export function UploadResultsDialog({
                     Tool <span className="font-normal text-muted-foreground">(optional)</span>
                   </FieldLabel>
                   <Input placeholder="Flower 1.9 + PyTorch 2.3" {...text("tool")} />
-                  <FieldError errors={fieldErrors("tool")} />
                 </Field>
                 <Field data-invalid={invalid("code_url") || undefined}>
                   <FieldLabel htmlFor={id("code_url")}>
                     Code URL <span className="font-normal text-muted-foreground">(optional)</span>
                   </FieldLabel>
                   <Input type="url" inputMode="url" placeholder="https://…" {...text("code_url")} />
-                  <FieldError errors={fieldErrors("code_url")} />
                 </Field>
               </div>
             </FieldSet>
 
             <FieldSet>
               <FieldLegend>Values</FieldLegend>
-              <Field>
+              <Field data-invalid={invalid("values") || undefined}>
                 <FieldLabel htmlFor={id("csv")}>
                   Values CSV <span className="font-normal text-muted-foreground">(optional)</span>
                 </FieldLabel>
@@ -824,13 +829,17 @@ export function UploadResultsDialog({
                   label="Choose CSV"
                   name={csv?.file.name ?? null}
                   disabled={pending}
+                  invalid={invalid("values")}
                   onPick={(file) => void pickCsv(file)}
-                  onClear={() => setCsv(null)}
+                  onClear={() => {
+                    setCsv(null);
+                    clearError("values");
+                  }}
                 />
                 <FieldDescription>
                   {form.design === "paired"
-                    ? "Paired: columns unit (optional), baseline, treatment; one row per unit."
-                    : "Independent: columns arm (baseline or treatment) and value; one row per observation."}{" "}
+                    ? "Use unit,baseline,treatment or baseline,treatment as the header, with one row per pair."
+                    : "Use arm,value as the header, with baseline or treatment as the arm on each row."}{" "}
                   Replaces the values of the JSON file. Up to 2 MB.
                 </FieldDescription>
               </Field>
@@ -841,14 +850,14 @@ export function UploadResultsDialog({
                   No values yet. Choose a results JSON with values or a summary, or a CSV.
                 </p>
               )}
-              {errors && <ProblemList title="The server found these problems" problems={errors.rest} tone="server" />}
             </FieldSet>
 
             <FieldSet>
               <FieldLegend>Figures</FieldLegend>
               <Field data-invalid={invalid("figures") || undefined}>
-                <FieldDescription>
-                  Optional: up to {MAX_FIGURES} PNG or SVG files of up to 2 MB, each with a caption.
+                <FieldDescription id={id("figure-limits")}>
+                  Add up to {MAX_FIGURES} PNG or SVG files of up to 2 MB each. Each caption must be 1 to{" "}
+                  {CAPTION_MAX_LENGTH} characters.
                 </FieldDescription>
                 {figures.length > 0 && (
                   <ul className="flex flex-col gap-2">
@@ -864,21 +873,28 @@ export function UploadResultsDialog({
                             size="icon-xs"
                             aria-label={`Remove ${figure.file.name}`}
                             disabled={pending}
-                            onClick={() => setFigures((current) => current.filter((f) => f.key !== figure.key))}
+                            onClick={() => {
+                              setFigures((current) => current.filter((f) => f.key !== figure.key));
+                              clearError("figures");
+                            }}
                           >
                             <X />
                           </Button>
                         </span>
                         <Input
+                          id={id(`caption-${figure.key}`)}
                           aria-label={`Caption of ${figure.file.name}`}
+                          aria-describedby={id("figure-limits")}
+                          aria-invalid={(invalid("figures") && !validCaption(trimCaption(figure.caption))) || undefined}
                           placeholder="Caption"
-                          maxLength={300}
+                          required
                           value={figure.caption}
-                          onChange={(event) =>
+                          onChange={(event) => {
                             setFigures((current) =>
                               current.map((f) => (f.key === figure.key ? { ...f, caption: event.target.value } : f)),
-                            )
-                          }
+                            );
+                            clearError("figures");
+                          }}
                         />
                       </li>
                     ))}
@@ -903,12 +919,12 @@ export function UploadResultsDialog({
                   size="sm"
                   className="self-start"
                   disabled={pending || figures.length >= MAX_FIGURES}
+                  aria-invalid={invalid("figures") || undefined}
                   onClick={() => figureInput.current?.click()}
                 >
                   <ImagePlus />
                   Add figure
                 </Button>
-                <FieldError errors={fieldErrors("figures")} />
               </Field>
             </FieldSet>
           </>

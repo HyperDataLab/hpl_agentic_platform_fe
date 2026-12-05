@@ -1,6 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { AxiosHeaders } from "axios";
+import { describe, expect, it, vi } from "vitest";
 
-import { toUploadBody } from "@/lib/api/services/fetch-external-results";
+import apiService from "@/lib/api/core";
+import { fetchExperiments } from "@/lib/api/services/fetch-experiments";
+import { fetchExternalResults, figureContentType, toUploadBody } from "@/lib/api/services/fetch-external-results";
 import { ApiError } from "@/types/api";
 
 import {
@@ -10,7 +13,6 @@ import {
   formFromUpload,
   isErpDoc,
   NEW_HYPOTHESIS,
-  parseCsv,
   previewErp,
   previewSummary,
   previewValues,
@@ -93,31 +95,44 @@ describe("upload JSON", () => {
 });
 
 describe("CSV values", () => {
-  it("parses quoted cells, CRLF and blank lines", () => {
-    expect(parseCsv('unit,baseline\r\n"seed, 0",1.5\r\n\r\n"a ""b""",2\n')).toEqual([
-      ["unit", "baseline"],
-      ["seed, 0", "1.5"],
-      ['a "b"', "2"],
+  it("preserves quoted cells and flags blank lines by the engine's data row number", () => {
+    const { values, problems } = valuesFromCsv(
+      '\uFEFFunit,baseline,treatment\r\n"seed, 0\r\ncontinued",1.5,2\r\n\r\n" a ""b"" ",2,3\n\n',
+      "paired",
+    );
+    expect(values).toEqual({ units: ["seed, 0\r\ncontinued", ' a "b" '], baseline: [1.5, 2], treatment: [2, 3] });
+    expect(problems).toEqual([
+      { field: "files.csv[2]", message: "expected 3 columns" },
+      { field: "files.csv[4]", message: "expected 3 columns" },
     ]);
   });
 
-  it("reads paired columns in any order and keeps non-numbers for the preview", () => {
-    const { values, problems } = valuesFromCsv("treatment,unit,baseline\n2,s0,1\nx,s1,3\n", "paired");
+  it("reads decimal numbers and keeps invalid cells for the preview", () => {
+    const { values, problems } = valuesFromCsv(
+      "baseline,treatment\n +1. ,2e+0\n.3,0x10\n-2E-1,1e\n4,Infinity\n5,NaN\n6,\n7,1e999\n",
+      "paired",
+    );
     expect(problems).toEqual([]);
-    expect(values).toEqual({ units: ["s0", "s1"], baseline: [1, 3], treatment: [2, "x"] });
+    expect(values).toEqual({
+      baseline: [1, 0.3, -0.2, 4, 5, 6, 7],
+      treatment: [2, "0x10", "1e", "Infinity", "NaN", "", "1e999"],
+    });
     const preview = previewValues(values, "paired");
-    expect(preview.problems).toEqual([{ field: "values.treatment[1]", message: "treatment[1] is x, not a number." }]);
-    expect(preview).toMatchObject({ pairs: 2, baseline: { n: 2, mean: 2 }, treatment: { n: 2, mean: 2 } });
-    expect(preview.columns).toEqual(["unit", "baseline", "treatment"]);
+    expect(preview.problems.map(({ field }) => field)).toEqual([1, 2, 3, 4, 5, 6].map((i) => `values.treatment[${i}]`));
+    expect(preview).toMatchObject({ pairs: 7, treatment: { n: 7, mean: 2 }, columns: ["baseline", "treatment"] });
   });
 
-  it("reads independent arm,value rows and flags unknown arms", () => {
+  it("matches independent arm names exactly and flags wrong column counts", () => {
     const { values, problems } = valuesFromCsv(
-      "arm,value\nbaseline,1\nTreatment,4\ncontrol,2\ntreatment,6\nbaseline,3",
+      "arm,value\nbaseline,1\nTreatment,4\ntreatment ,2\ntreatment,6,7\ntreatment,6\nbaseline,3\ntreatment,4",
       "independent",
     );
-    expect(values).toEqual({ baseline: [1, 3], treatment: [4, 6] });
-    expect(problems).toEqual([{ field: "values", message: 'Row 4: arm is "control", not baseline or treatment.' }]);
+    expect(values).toEqual({ baseline: [1, 3], treatment: [6, 4] });
+    expect(problems).toEqual([
+      { field: "files.csv[2].arm", message: "must be baseline or treatment" },
+      { field: "files.csv[3].arm", message: "must be baseline or treatment" },
+      { field: "files.csv[4]", message: "expected 2 columns" },
+    ]);
     expect(previewValues(values, "independent")).toMatchObject({
       baseline: { n: 2, mean: 2 },
       treatment: { n: 2, mean: 5 },
@@ -125,16 +140,26 @@ describe("CSV values", () => {
       rows: [
         ["baseline", "1"],
         ["baseline", "3"],
-        ["treatment", "4"],
         ["treatment", "6"],
+        ["treatment", "4"],
       ],
       problems: [],
     });
   });
 
-  it("refuses a CSV without the columns it needs", () => {
-    expect(valuesFromCsv("a,b\n1,2", "paired").problems[0].message).toMatch(/baseline and treatment/);
-    expect(valuesFromCsv("", "independent").problems[0].message).toBe("The CSV file is empty.");
+  it.each(["treatment,baseline", "Baseline,treatment", "baseline, treatment", "baseline,treatment,extra", ""])(
+    "rejects the paired header %j",
+    (header) => {
+      expect(valuesFromCsv(`${header}\n1,2`, "paired").problems).toEqual([
+        { field: "files.csv", message: "expected CSV header baseline,treatment or unit,baseline,treatment" },
+      ]);
+    },
+  );
+
+  it.each(['"closed"x,1,2', '"unclosed,1,2'])("reports malformed quoting on its physical line", (row) => {
+    expect(valuesFromCsv(`unit,baseline,treatment\n"first\nunit",1,2\n${row}`, "paired").problems).toEqual([
+      { field: "files.csv[4]", message: "invalid CSV row" },
+    ]);
   });
 });
 
@@ -164,16 +189,18 @@ describe("values preview", () => {
 });
 
 describe("server errors", () => {
-  it("puts each error next to its field, and values errors in the list", () => {
+  it("maps the worker's prefixed paths to the relevant fields", () => {
     const split = splitFieldErrors([
       { field: "metric", message: "required" },
       { field: "arms.treatment", message: "too long" },
       { field: "hypothesis.prediction", message: "unknown" },
       { field: "hypothesis_id", message: "unknown hypothesis" },
       { field: "code_url", message: "https only" },
+      { field: "files.figures[0].caption", message: "caption required" },
       { field: "figures[1]", message: "too big" },
       { field: "captions[0]", message: "too long" },
-      { field: "values.treatment[3]", message: "not finite" },
+      { field: "files.csv[2]", message: "wrong number of columns" },
+      { field: "upload.values.treatment[3]", message: "not finite" },
       { field: "summary.ci_level", message: "out of range" },
       { field: "extra", message: "unknown field" },
       { message: "no field" },
@@ -184,7 +211,8 @@ describe("server errors", () => {
       prediction: ["unknown"],
       hypothesis: ["unknown hypothesis"],
       code_url: ["https only"],
-      figures: ["too big", "too long"],
+      figures: ["caption required", "too big", "too long"],
+      values: ["wrong number of columns"],
     });
     expect(split.rest).toEqual([
       { field: "values.treatment[3]", message: "not finite" },
@@ -194,12 +222,30 @@ describe("server errors", () => {
     ]);
   });
 
+  it("maps server errors for an existing hypothesis to the select", () => {
+    const split = splitFieldErrors(
+      [
+        { field: "upload.hypothesis.statement", message: "missing statement" },
+        { field: "hypothesis.prediction", message: "unknown prediction" },
+        { field: "hypothesis.falsification_criteria", message: "missing criteria" },
+      ],
+      true,
+    );
+    expect(split).toEqual({
+      fields: { hypothesis: ["missing statement", "unknown prediction", "missing criteria"] },
+      rest: [],
+    });
+  });
+
   it("names 404, 409 and 413 plainly, preferring the worker's own sentence", () => {
     expect(uploadErrorMessage(new ApiError(413, "HTTP_ERROR", "The server encountered an error."))).toMatch(/8 MB/);
     expect(uploadErrorMessage(new ApiError(409, "RUN_NOT_COMPLETED", "run_not_completed"))).toMatch(/not completed/);
     expect(uploadErrorMessage(new ApiError(409, "NOT_A_RESEARCH_RUN", "not_a_research_run"))).toMatch(/research run/);
     expect(uploadErrorMessage(new ApiError(404, "HYPOTHESIS_NOT_FOUND", "No H9 in run-1"))).toBe("No H9 in run-1");
-    expect(uploadErrorMessage(new ApiError(422, "INVALID_UPLOAD", "invalid_upload"))).toMatch(/marked in the form/);
+    expect(uploadErrorMessage(new ApiError(422, "INVALID_UPLOAD", "invalid_upload"))).toBe("The upload has problems.");
+    expect(uploadErrorMessage(new ApiError(422, "INVALID_UPLOAD", "A caption is required."))).toBe(
+      "A caption is required.",
+    );
     expect(uploadErrorMessage(new Error("boom"))).toMatch(/could not be uploaded/);
   });
 });
@@ -225,8 +271,55 @@ describe("request body", () => {
 
   it("keeps the JSON values when only figures are sent", () => {
     const png = new File(["png"], "f.png", { type: "image/png" });
-    const form = toUploadBody(upload, { figures: [{ file: png, caption: "" }] }) as FormData;
+    const form = toUploadBody(upload, { figures: [{ file: png, caption: "Accuracy" }] }) as FormData;
     expect(JSON.parse(form.get("upload") as string).values).toEqual({ baseline: [1, 2], treatment: [2, 3] });
+  });
+
+  it("accepts supported MIME types and falls back to extensions for untyped files", async () => {
+    const typed = new File(["png"], "export", { type: "image/png" });
+    const untyped = new File(["<svg/>"], "figure.SVG");
+    expect(figureContentType(new File(["text"], "figure.png", { type: "text/plain" }))).toBeUndefined();
+    expect(figureContentType(typed)).toBe("image/png");
+    const form = toUploadBody(upload, { figures: [{ file: untyped, caption: "Accuracy" }] }) as FormData;
+    const part = form.get("figures") as File;
+    expect(part).toMatchObject({ name: "figure.SVG", type: "image/svg+xml" });
+    expect(await part.text()).toBe("<svg/>");
+  });
+
+  it("sends the submission key for simple and ERP uploads and reports a 200 as reused", async () => {
+    const post = vi.spyOn(apiService, "post");
+    const result = { erp_id: "ERP-1", runs: [] };
+    const response = { data: result, statusText: "", headers: {}, config: { headers: new AxiosHeaders() } };
+    post.mockResolvedValueOnce({ ...response, status: 201 }).mockResolvedValueOnce({ ...response, status: 200 });
+    const key = crypto.randomUUID();
+    const erp = { schema: "platform.experiment_result/v1" };
+    await expect(fetchExternalResults.upload("p", "r", upload, key)).resolves.toEqual({ ...result, reused: false });
+    await expect(fetchExternalResults.uploadErp("p", "r", erp, key)).resolves.toEqual({ ...result, reused: true });
+    const options = expect.objectContaining({ headers: { "Idempotency-Key": key } });
+    expect(post).toHaveBeenNthCalledWith(1, "/projects/p/runs/r/external-results", upload, options);
+    expect(post).toHaveBeenNthCalledWith(2, "/projects/p/runs/r/external-results", erp, options);
+  });
+});
+
+describe("stage two experiment list", () => {
+  it.each([new ApiError(503, "HTTP_ERROR", "Unavailable"), new Error("Unexpected response")])(
+    "keeps experiments when the external listing fails",
+    async (error) => {
+      const experiments = [
+        { id: "old", created_at: "2026-01-01" },
+        { id: "new", created_at: "2026-01-02" },
+      ] as Awaited<ReturnType<typeof fetchExperiments.list>>;
+      vi.spyOn(fetchExperiments, "list").mockResolvedValue(experiments);
+      vi.spyOn(fetchExperiments, "listExternal").mockRejectedValue(error);
+      await expect(fetchExperiments.listStageTwo("p")).resolves.toEqual([experiments[1], experiments[0]]);
+    },
+  );
+
+  it("propagates cancellation of the external listing", async () => {
+    const error = new DOMException("Cancelled", "AbortError");
+    vi.spyOn(fetchExperiments, "list").mockResolvedValue([]);
+    vi.spyOn(fetchExperiments, "listExternal").mockRejectedValue(error);
+    await expect(fetchExperiments.listStageTwo("p")).rejects.toBe(error);
   });
 });
 
@@ -260,13 +353,13 @@ describe("example files", () => {
     expect(values).toEqual(readUploadJson(example("paired-raw.json")).doc?.values);
   });
 
-  it("independent-raw has a new hypothesis and about 12 real observations per group", () => {
+  it("independent-raw has a new latency hypothesis and 6 baseline and 7 treatment observations", () => {
     const { doc } = readUploadJson(example("independent-raw.json"));
-    expect(doc).toMatchObject({ design: "independent", data_origin: "real" });
+    expect(doc).toMatchObject({ design: "independent", data_origin: "synthetic", hypothesis: { prediction: "< 0" } });
     expect(doc).not.toHaveProperty("hypothesis_id");
     const preview = previewValues(doc?.values, "independent");
-    expect(preview.baseline.n).toBeGreaterThanOrEqual(10);
-    expect(preview.treatment.n).toBeGreaterThanOrEqual(10);
+    expect(preview.baseline.n).toBe(6);
+    expect(preview.treatment.n).toBe(7);
   });
 });
 
@@ -276,6 +369,12 @@ describe("Experiment Result Package", () => {
   it("is told apart from the simple upload by its schema", () => {
     expect(isErpDoc(dropout())).toBe(true);
     expect(isErpDoc(readUploadJson(example("paired-raw.json")).doc)).toBe(false);
+  });
+
+  it("recognizes the partial federated learning package", () => {
+    const { doc } = readUploadJson(example("erp-fl.json"));
+    expect(isErpDoc(doc)).toBe(true);
+    expect(doc).toMatchObject({ erp_id: "fl-staleness-20261202", status: "partial" });
   });
 
   it("previews the dropout package without a problem", () => {
