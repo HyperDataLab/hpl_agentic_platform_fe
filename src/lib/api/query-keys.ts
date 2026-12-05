@@ -85,3 +85,6 @@ export const writingKeys = {
 export const sourceSettingsKeys = {
   all: ["settings", "sources"] as const,
 };
+export const sharedLlmKeys = {
+  all: ["settings", "llm"] as const,
+};
