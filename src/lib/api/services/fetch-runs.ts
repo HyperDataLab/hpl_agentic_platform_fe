@@ -1,4 +1,4 @@
-import { explainNoLlm, toLlmPayload, withoutPersonalKey } from "@/lib/llm/settings";
+import { toLlmPayload, withoutPersonalKey } from "@/lib/llm/settings";
 import type { Charter, GateAnswer, IntentKind, ReviewMode, RunInput } from "@/lib/run-stream/contract";
 import { ApiError, type ApiResult } from "@/types/api";
 import { RunStatus } from "@/types/enums";
@@ -389,24 +389,16 @@ export const fetchRuns = {
     return ok(response.data.events ?? []);
   },
   /**
-   * Answers a gate. After an engine restart the worker no longer has the key and answers 503 `LLM_KEY_REQUIRED`: the
-   * answer then goes again with the person's own key from Settings. The key is not sent when it isn't needed, and
-   * without a personal key there is nothing more to send: the worker already tried the lab's shared 9router.
+   * Answers a gate. A personal key goes with every answer: an answer without `llm` lets the worker fill in the lab's
+   * shared 9router, which would move a run started on a personal key onto the lab key. Without a personal key the
+   * answer goes alone, and a 503 `LLM_KEY_REQUIRED` (no shared 9router either) says where to set one up.
    */
   answerGate: async (projectId: string, runId: string, gateId: string, answer: GateAnswer) => {
     const path = `${runPath(projectId, runId)}/gates/${encodeURIComponent(gateId)}`;
-    const body = toWorkerGateAnswer(answer);
-    const send = (extra?: { llm: CreateRunRequest["llm"] }) =>
-      apiService.post<{ gate_id?: string; resolved_seq?: number }>(path, { ...body, ...extra });
-    let response: Awaited<ReturnType<typeof send>>;
-    try {
-      response = await send();
-    } catch (error) {
-      if (!(error instanceof ApiError && error.code === LLM_KEY_REQUIRED)) throw error;
-      const llm = toLlmPayload();
-      if (!llm) throw explainNoLlm(error);
-      response = await send({ llm });
-    }
+    const llm = toLlmPayload();
+    const body = { ...toWorkerGateAnswer(answer), ...(llm ? { llm } : {}) };
+    const sent = apiService.post<{ gate_id?: string; resolved_seq?: number }>(path, body);
+    const response = await (llm ? sent : withoutPersonalKey(sent));
     return ok({ gate_id: response.data?.gate_id ?? gateId, resolved_seq: response.data?.resolved_seq ?? 0 });
   },
   /** The engine has no PI consultations: a charter is settled by the scope gate. */

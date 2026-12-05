@@ -142,9 +142,8 @@ describe("run labels", () => {
 });
 
 describe("gate answers after an engine restart", () => {
-  it("sends the answer again with the language model when the worker asks for the key", async () => {
+  it("sends the personal key with every answer, so the run never moves onto the lab's shared key", async () => {
     const { default: apiService } = await import("../core");
-    const { ApiError } = await import("@/types/api");
     const { fetchRuns } = await import("./fetch-runs");
     vi.stubGlobal("window", {
       localStorage: {
@@ -155,12 +154,11 @@ describe("gate answers after an engine restart", () => {
     });
     const post = vi
       .spyOn(apiService, "post")
-      .mockRejectedValueOnce(new ApiError(503, "LLM_KEY_REQUIRED", "Send the key again"))
       .mockResolvedValueOnce({ data: { gate_id: "g1", resolved_seq: 9 } } as never);
     const result = await fetchRuns.answerGate("p", "r", "g1", { option_id: "approve" });
     expect(result.data).toEqual({ gate_id: "g1", resolved_seq: 9 });
-    expect(post.mock.calls[0][1]).toEqual({ option_id: "approve" });
-    expect(post.mock.calls[1][1]).toMatchObject({ option_id: "approve", llm: { api_key: "sk-test" } });
+    expect(post).toHaveBeenCalledOnce();
+    expect(post.mock.calls[0][1]).toMatchObject({ option_id: "approve", llm: { api_key: "sk-test" } });
   });
 
   it("without a personal key, does not send the same answer again and says where to set a model up", async () => {
@@ -191,7 +189,7 @@ describe("gate answers after an engine restart", () => {
     expect(post.mock.calls[0][1]).toEqual({});
   });
 
-  it("does not send the key when the gate is answered", async () => {
+  it("sends the answer alone without a personal key, so the worker uses the shared 9router", async () => {
     const { default: apiService } = await import("../core");
     const { fetchRuns } = await import("./fetch-runs");
     const post = vi.spyOn(apiService, "post").mockResolvedValueOnce({ data: {} } as never);
