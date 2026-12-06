@@ -97,6 +97,13 @@ export interface ReviewIssue {
   response: string | null;
 }
 
+/** A sentence the writer removed in code once the model could not fix it (section_key null: the outline). */
+export interface RemovedSentence {
+  section_key: string | null;
+  stage: string | null;
+  note: string;
+}
+
 export const QUALITY_CHECKS = [
   "abbreviation",
   "claim_strength",

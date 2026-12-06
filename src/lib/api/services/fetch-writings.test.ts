@@ -114,6 +114,20 @@ describe("writer requests", () => {
     expect(issues[0]).toMatchObject({ quote: "", response: null });
   });
 
+  it("reads the sentences the writer removed, and none from an older writer", async () => {
+    reply(200, {
+      issues: [],
+      removed: [
+        { section_key: null, stage: "OUTLINE", note: 'claim C1: removed "x" because y' },
+        { section_key: "method", stage: "SECTION", note: 'removed "z" because w' },
+      ],
+    });
+    const { removed } = await writingIssues("p", "w1");
+    expect(removed.map((r) => r.section_key)).toEqual([null, "method"]);
+    reply(200, { issues: [] });
+    expect((await writingIssues("p", "w1")).removed).toEqual([]);
+  });
+
   it("posts the model settings to resume and nothing to cancel", async () => {
     const fetchMock = reply(200, {});
     await resumeWriting("p", "w1", { base_url: "b", api_key: "k", model: "m" });

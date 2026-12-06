@@ -4,7 +4,7 @@ import { useState } from "react";
 
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { useWritingIssues } from "@/hooks/use-writings";
-import type { IssueSeverity, IssueStatus, WritingSection } from "@/lib/api/services/writer-types";
+import type { IssueSeverity, IssueStatus, RemovedSentence, WritingSection } from "@/lib/api/services/writer-types";
 
 import { ModelNote, StateNote, Tag } from "./writer-bits";
 import {
@@ -31,17 +31,24 @@ export function IssuesView({
   const { data, isPending, error, refetch } = useWritingIssues(projectId, writingId);
   const [filter, setFilter] = useState<IssueFilter>(NO_FILTER);
   const issues = data?.issues ?? [];
+  const removed = data?.removed ?? [];
   const groups = groupIssues(issues, sections, filter);
   const shown = filterIssues(issues, filter).length;
 
   if (error && !data) return <StateNote onRetry={() => void refetch()}>The issues could not be loaded.</StateNote>;
   if (isPending) return <p className="text-muted-foreground text-sm">Loading issues…</p>;
   if (issues.length === 0)
-    return <p className="text-muted-foreground text-sm">The reviewer raised no issues, or the review did not run.</p>;
+    return (
+      <div className="flex flex-col gap-4">
+        <RemovedList removed={removed} sections={sections} />
+        <p className="text-muted-foreground text-sm">The reviewer raised no issues, or the review did not run.</p>
+      </div>
+    );
 
   return (
     <div className="flex flex-col gap-4">
       <ModelNote />
+      <RemovedList removed={removed} sections={sections} />
       <div className="flex flex-wrap items-center gap-2">
         <span className="flex items-center gap-1.5 text-muted-foreground text-xs">
           Status
@@ -115,5 +122,33 @@ export function IssuesView({
         </section>
       ))}
     </div>
+  );
+}
+
+/** Sentences the writer removed in code after the model failed to fix them, with the reason for each. */
+function RemovedList({ removed, sections }: { removed: RemovedSentence[]; sections: WritingSection[] }) {
+  // A section drafted again after a resume can report the same removal twice.
+  const items = [...new Map(removed.map((r) => [`${r.section_key ?? ""}|${r.note}`, r])).entries()];
+  if (items.length === 0) return null;
+  const titleOf = (key: string | null) =>
+    key === null ? "Outline" : (sections.find((s) => s.key === key)?.title ?? key);
+  return (
+    <section className="flex flex-col gap-2" aria-label="Sentences removed by the writer">
+      <h3 className="font-semibold text-sm">Removed by the writer ({items.length})</h3>
+      <p className="text-muted-foreground text-xs">
+        The model could not fix these sentences after its repair attempts, so the writer dropped them instead of
+        stopping the run.
+      </p>
+      <ul className="flex flex-col gap-2">
+        {items.map(([key, item]) => (
+          <li key={key} className="flex flex-col gap-1.5 rounded-xl border border-dashed bg-card p-3 text-sm">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Tag tone="neutral">{titleOf(item.section_key)}</Tag>
+            </div>
+            <p className="break-words text-muted-foreground">{item.note}</p>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
