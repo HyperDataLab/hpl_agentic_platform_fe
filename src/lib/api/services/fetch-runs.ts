@@ -110,7 +110,10 @@ export interface RunItem {
   current_stage?: { stage_run_id: string; stage_key: string; status: string; phase?: string | null } | null;
   /** Whether the Platform repairs the run by itself, or needs someone to act. */
   recovery?: RunRecovery | null;
-  /** `research` (stage 1) or `experiment` (stage 2: one hypothesis of a research run, tested in a simulation). */
+  /**
+   * `research` (stage 1), `experiment` (stage 2: one hypothesis of a research run, tested in a simulation) or
+   * `external` (stage 2: results of an experiment run outside the platform, uploaded for one hypothesis).
+   */
   kind?: RunKind;
   parent_run_id?: string | null;
   hypothesis_id?: string | null;
@@ -183,8 +186,15 @@ export interface PiConsultation {
 /** The worker's answer when it no longer has the person's key (after an engine restart). */
 export const LLM_KEY_REQUIRED = "LLM_KEY_REQUIRED";
 
-/** A run's short label: `RUN-6566` for `run-65660351-…`. */
-export const runLabel = (runId: string) => `RUN-${runId.replace(/^run-/, "").slice(0, 4).toUpperCase()}`;
+/**
+ * A run's short label: `RUN-6566` for `run-65660351-…`, `EXT-C7DE` for an uploaded `run-ext-c7de91…`. Results uploaded
+ * without a package get a plain `run-…` id, so a caller that knows the run is external passes `external`.
+ */
+export const runLabel = (runId: string, external = false) => {
+  const id = runId.replace(/^run-/, "");
+  if (id.startsWith("ext-")) return `EXT-${id.slice(4, 8).toUpperCase()}`;
+  return `${external ? "EXT" : "RUN"}-${id.slice(0, 4).toUpperCase()}`;
+};
 
 const ok = <T>(data: T, total?: number): ApiResult<T> => ({
   success: true,
@@ -246,7 +256,7 @@ export function toRunItem(projectId: string, run: WorkerRun): RunItem {
     domains,
     review_mode: run.review_mode ?? null,
     last_seq: run.last_seq,
-    label: runLabel(run.run_id),
+    label: runLabel(run.run_id, runKind(run) === "external"),
     // The i2h engine sends the run studio's own events (run.started, stage.started, scope.goal, …), not the old
     // Platform's pipeline envelopes, so its runs must not go through the pipeline adapter.
     pipeline_key: null,

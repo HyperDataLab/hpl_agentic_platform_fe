@@ -359,6 +359,10 @@ export interface KnowledgeCard {
    * before quotes existed and on the scripted run.
    */
   quotes?: Partial<Record<CardField, string[]>>;
+  /** What the card was read from: the paper's full text or its abstract only. Missing on older runs. */
+  evidence_scope?: "full_text" | "abstract" | null;
+  /** Where the full text came from, such as `paperlab_model` or `lab_pdf`; set when the engine sends it. */
+  fulltext_source?: string | null;
 }
 
 export interface Cluster {
@@ -942,7 +946,7 @@ export type RunEvent =
   | EventBase<"search.query", { query: SearchQuery }>
   | EventBase<"search.sources", { sources: LiteratureSource[]; delay_ms: number }>
   | EventBase<"literature.request", { query_id: string; source_id: string }>
-  | EventBase<"literature.batch", { query_id: string; source_id: string; hits: number }>
+  | EventBase<"literature.batch", { query_id: string; source_id: string; hits: number; error?: BatchError }>
   /** A paper found in several sources. `kept` is the source whose record survives: DOI first, then most citations. */
   | EventBase<
       "literature.merged",
@@ -1125,4 +1129,15 @@ export interface RunCommands {
   answerGate(gateId: string, answer: GateAnswer): void | Promise<boolean>;
   pause(): void;
   resume(): void;
+}
+
+/**
+ * Why a source gave nothing for one query. `until` (ISO) is when a spent daily quota frees up; `keyless` means the
+ * lab has no account with an API key for that source; `cached` counts hits served from the engine's result cache.
+ */
+export interface BatchError {
+  reason: "quota_exhausted" | "rate_limited" | "error";
+  until?: string;
+  keyless?: boolean;
+  cached?: number;
 }

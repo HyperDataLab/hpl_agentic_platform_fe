@@ -323,7 +323,12 @@ export function applyRunEvent(previous: RunState, event: RunEvent): RunState {
       }
       case "literature.batch": {
         const c = content(state, event, "search");
-        if (c) c.cells[`${event.payload.query_id}:${event.payload.source_id}`] = event.payload.hits;
+        if (!c) break;
+        const key = `${event.payload.query_id}:${event.payload.source_id}`;
+        c.cells[key] = event.payload.hits;
+        c.cellErrors ??= {};
+        if (event.payload.error) c.cellErrors[key] = event.payload.error;
+        else delete c.cellErrors[key];
         break;
       }
       case "literature.merged": {

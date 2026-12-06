@@ -1,5 +1,6 @@
 import type {
   AgentRole,
+  BatchError,
   CanvasPiece,
   Cluster,
   CodeLine,
@@ -102,6 +103,8 @@ export interface SearchContent {
   delayMs: number;
   /** Hits per `${queryId}:${sourceId}`; null while the request is out. */
   cells: Record<string, number | null>;
+  /** Why a source gave nothing, per `${queryId}:${sourceId}` (rate limit, spent quota, failure). */
+  cellErrors: Record<string, BatchError>;
   requests: number;
   merged: { title: string; records: SourceRecord[]; kept: string; kept_record?: string }[];
   collected?: {
@@ -366,6 +369,7 @@ export function emptyContent(plan: StagePlan): StageContent {
         sources: [],
         delayMs: 0,
         cells: {},
+        cellErrors: {},
         requests: 0,
         merged: [],
       };

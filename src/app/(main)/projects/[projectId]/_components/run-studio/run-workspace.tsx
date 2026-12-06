@@ -105,7 +105,7 @@ function RunWorkspace({ session }: { session: RunSession }) {
   const [holding, setHolding] = useState(false);
   const [answering, setAnswering] = useState(false);
   const status = displayStatus(state);
-  const experiment = session.kind === "experiment";
+  const experiment = session.kind === "experiment" || session.kind === "external";
   const paused = state.lifecycle === "paused";
   // A run that failed has ended too: nothing is live and there is nothing to pause.
   const ended = state.completed || state.lifecycle === "failed";

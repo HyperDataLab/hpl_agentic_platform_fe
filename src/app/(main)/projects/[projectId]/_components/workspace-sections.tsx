@@ -25,7 +25,7 @@ export const WORKSPACE_SECTIONS: Record<string, { title: string; description: st
   writing: {
     title: "Writing",
     description:
-      "Turn a finished research run into a cited proposal or literature review, with its experiment results.",
+      "Turn a finished research run into a cited proposal, literature review or paper, with its experiment results.",
   },
   members: {
     title: "Members",

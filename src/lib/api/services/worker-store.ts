@@ -31,19 +31,20 @@ export interface WorkerRun {
   created_by?: string;
   created_at?: string;
   updated_at?: string;
-  /** `research` (stage 1, from a topic to hypotheses) or `experiment` (stage 2, one hypothesis tested). Missing on
-   * older rows, which are research runs. */
+  /** `research` (stage 1, from a topic to hypotheses), `experiment` (stage 2, one hypothesis tested in a simulation)
+   * or `external` (stage 2, results of an experiment run outside the platform, uploaded). Missing on older rows, which
+   * are research runs. */
   kind?: RunKind;
-  /** An experiment run's research run, and the hypothesis it tests. */
+  /** An experiment or external run's research run, and the hypothesis it tests. */
   parent_run_id?: string | null;
   hypothesis_id?: string | null;
 }
 
-export type RunKind = "research" | "experiment";
+export type RunKind = "research" | "experiment" | "external";
 
 /** A run row's kind: rows from before experiment runs have none and are research runs. */
 export const runKind = (run: { kind?: string | null }): RunKind =>
-  run.kind === "experiment" ? "experiment" : "research";
+  run.kind === "experiment" || run.kind === "external" ? run.kind : "research";
 
 export interface ProjectFields {
   name?: string;

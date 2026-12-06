@@ -13,6 +13,7 @@ import {
   QUALITY_CHECKS,
   type QualityReport,
   REVIEW_STATUSES,
+  type RemovedSentence,
   type ReviewIssue,
   WRITING_KINDS,
   WRITING_LANGUAGES,
@@ -143,7 +144,14 @@ const qualitySchema = z
 
 const listSchema = z.object({ writings: z.array(writingSchema) }).passthrough();
 const eventsSchema = z.object({ events: z.array(eventSchema), last_seq: z.number() }).passthrough();
-const issuesSchema = z.object({ issues: z.array(issueSchema) }).passthrough();
+const removedSchema = z.object({
+  section_key: z.string().nullable().catch(null),
+  stage: z.string().nullable().catch(null),
+  note: z.string(),
+});
+const issuesSchema = z
+  .object({ issues: z.array(issueSchema), removed: z.array(removedSchema).catch([]).default([]) })
+  .passthrough();
 
 /**
  * The `llm` of a writer call: the person's own model settings without the run's role models. `undefined` without a
@@ -269,9 +277,9 @@ export async function writingIssues(
   projectId: string,
   writingId: string,
   signal?: AbortSignal,
-): Promise<{ issues: ReviewIssue[] }> {
+): Promise<{ issues: ReviewIssue[]; removed: RemovedSentence[] }> {
   const response = await send(`${one(projectId, writingId)}/issues`, { signal });
-  return (await json(response, issuesSchema)) as unknown as { issues: ReviewIssue[] };
+  return (await json(response, issuesSchema)) as unknown as { issues: ReviewIssue[]; removed: RemovedSentence[] };
 }
 
 const fileUrl = (projectId: string, writingId: string, name: WritingFile) =>

@@ -3,7 +3,7 @@
 import { useState } from "react";
 
 import { cn } from "cn";
-import { FlaskConical } from "lucide-react";
+import { FlaskConical, Upload } from "lucide-react";
 
 import { type RunItem, RunStatus, runLabel, runTitle } from "@/lib/api/services/fetch-runs";
 
@@ -11,7 +11,7 @@ import { WriterPanel } from "./run-studio/writer";
 import { ExperimentResultChip, runDate, StageEmpty, useCompletedResearchRuns, useExperimentRuns } from "./stage-runs";
 import { ListState, type WorkspaceProps } from "./workspace-ui";
 
-/** A finished research run to write from, with the experiment results it has so far. */
+/** A finished research run to write from, with the experiment results it has so far, simulated or uploaded. */
 function RunChoice({
   projectId,
   run,
@@ -46,8 +46,16 @@ function RunChoice({
         <span className="flex flex-col gap-1">
           {done.map((e) => (
             <span key={e.id} className="flex items-center gap-1.5">
-              <FlaskConical className="size-3 shrink-0 text-muted-foreground" />
-              <ExperimentResultChip projectId={projectId} run={e} prefix="Results available:" />
+              {e.kind === "external" ? (
+                <Upload aria-hidden="true" className="size-3 shrink-0 text-muted-foreground" />
+              ) : (
+                <FlaskConical aria-hidden="true" className="size-3 shrink-0 text-muted-foreground" />
+              )}
+              <ExperimentResultChip
+                projectId={projectId}
+                run={e}
+                prefix={e.kind === "external" ? "Uploaded results:" : "Results available:"}
+              />
             </span>
           ))}
         </span>
@@ -59,8 +67,8 @@ function RunChoice({
 }
 
 /**
- * Stage 3: the Writer for every finished research run, not only inside a run's workspace. A run's completed experiments
- * are listed with it; the writing itself reads the run as the Writer does today.
+ * Stage 3: the Writer for every finished research run, not only inside a run's workspace. A run's completed experiment
+ * runs and uploaded (external) results are listed with it; the writer Worker reads both for a paper.
  */
 export function WritingSection({ project }: WorkspaceProps) {
   const projectId = project.id;
@@ -85,7 +93,7 @@ export function WritingSection({ project }: WorkspaceProps) {
       <StageEmpty
         projectId={projectId}
         title="Nothing to write from yet"
-        text="Needs a completed Research flow run with hypotheses. Once a run has finished, start a cited proposal or literature review from it here."
+        text="Needs a completed Research flow run with hypotheses. Once a run has finished, start a cited proposal, literature review or paper from it here."
       />
     );
 

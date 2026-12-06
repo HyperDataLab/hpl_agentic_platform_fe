@@ -138,6 +138,8 @@ describe("run labels", () => {
   it("drops the worker's run- prefix", () => {
     expect(runLabel("run-65660351-8022-41ef-8895-121054d53473")).toBe("RUN-6566");
     expect(runLabel("78d5a948")).toBe("RUN-78D5");
+    expect(runLabel("run-ext-c7de91484b314b13eeb46db9c25687b9")).toBe("EXT-C7DE");
+    expect(runLabel("run-cab8f0e2-1111-4222-8333-444455556666", true)).toBe("EXT-CAB8");
   });
 });
 

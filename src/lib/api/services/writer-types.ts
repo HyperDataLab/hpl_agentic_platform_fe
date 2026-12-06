@@ -4,7 +4,7 @@
  * EVIDENCE_INDEX → OUTLINE → DRAFT_AND_AUDIT → QUALITY → REVIEW → REVISE → ASSEMBLE.
  */
 
-export const WRITING_KINDS = ["research_proposal", "literature_review"] as const;
+export const WRITING_KINDS = ["research_proposal", "literature_review", "paper"] as const;
 export type WritingKind = (typeof WRITING_KINDS)[number];
 export const WRITING_LANGUAGES = ["en", "vi"] as const;
 export type WritingLanguage = (typeof WRITING_LANGUAGES)[number];
@@ -95,6 +95,13 @@ export interface ReviewIssue {
   suggestion: string;
   status: IssueStatus;
   response: string | null;
+}
+
+/** A sentence the writer removed in code once the model could not fix it (section_key null: the outline). */
+export interface RemovedSentence {
+  section_key: string | null;
+  stage: string | null;
+  note: string;
 }
 
 export const QUALITY_CHECKS = [

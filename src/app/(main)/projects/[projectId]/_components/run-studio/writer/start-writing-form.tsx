@@ -11,8 +11,10 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Switch } from "@/components/ui/switch";
 import { useLlmChoice } from "@/hooks/use-shared-llm";
 import { useCreateWriting } from "@/hooks/use-writings";
+import { RunStatus } from "@/lib/api/services/fetch-runs";
 import type { Writing, WritingKind, WritingLanguage } from "@/lib/api/services/writer-types";
 
+import { useExperimentRuns } from "../../stage-runs";
 import { perform } from "../../workspace-ui";
 import { LlmChoiceLine, LlmKeyNotice } from "../llm-choice";
 import { KIND_LABEL } from "./writer-helpers";
@@ -43,6 +45,12 @@ export function StartWritingForm({
   // browser when the request is made, and the lab's shared key never leaves the server.
   const llm = useLlmChoice();
   const ready = llm.source === "personal" || llm.source === "shared";
+  // A paper reports experiment results: it needs a completed experiment or uploaded results on this run.
+  const experiments = useExperimentRuns(projectId);
+  const hasResults = (experiments.data ?? []).some(
+    (e) => e.parent_run_id === runId && e.status === RunStatus.Completed,
+  );
+  const blocked = kind === "paper" && !hasResults;
 
   const submit = async () => {
     const created = await perform(
@@ -70,7 +78,7 @@ export function StartWritingForm({
 
       <fieldset className="flex flex-col gap-2">
         <legend className="mb-1 font-medium text-xs">Kind</legend>
-        <RadioGroup value={kind} onValueChange={(v) => setKind(v as WritingKind)} className="grid gap-2 sm:grid-cols-2">
+        <RadioGroup value={kind} onValueChange={(v) => setKind(v as WritingKind)} className="grid gap-2 sm:grid-cols-3">
           {(Object.keys(KIND_LABEL) as WritingKind[]).map((k) => (
             <Label
               key={k}
@@ -82,6 +90,15 @@ export function StartWritingForm({
             </Label>
           ))}
         </RadioGroup>
+        {kind === "paper" && (
+          <p className="text-muted-foreground text-xs">
+            {hasResults
+              ? "A full manuscript: introduction, related work, methods, results with figures, discussion and statements, from this run and its experiment results."
+              : experiments.isPending
+                ? "Checking this run's experiment results…"
+                : "A paper needs a completed experiment or uploaded results on this run. Run an experiment or upload results in Experiments first."}
+          </p>
+        )}
       </fieldset>
 
       <fieldset className="flex flex-col gap-2">
@@ -145,7 +162,7 @@ export function StartWritingForm({
             Cancel
           </Button>
         )}
-        <Button type="submit" size="sm" disabled={!ready || create.isPending}>
+        <Button type="submit" size="sm" disabled={!ready || blocked || create.isPending}>
           {create.isPending ? "Starting…" : "Start writing"}
         </Button>
       </div>

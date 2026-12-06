@@ -15,7 +15,18 @@ interface ErrorBody {
   message?: string;
   error?: string | { code?: string; message?: string; details?: ApiError["details"]; reason?: string };
   code?: string;
+  /** Field problems as the worker lists them beside a string code, e.g. `{ error: "invalid_upload", errors: [...] }`. */
+  errors?: unknown;
   meta?: { request_id?: string };
+}
+
+/** The `{ field, message }` items of a worker's `errors` list; anything else is left out. */
+function fieldErrors(errors: unknown): ApiError["details"] {
+  if (!Array.isArray(errors)) return [];
+  return errors.flatMap((item) => {
+    const { field, message } = (item ?? {}) as { field?: unknown; message?: unknown };
+    return typeof field === "string" && typeof message === "string" ? [{ field, message }] : [];
+  });
 }
 
 const STATUS_CODES: Record<number, string> = {
@@ -101,7 +112,7 @@ export class ApiService {
       response.status,
       detail?.code ?? body?.code ?? textCode ?? STATUS_CODES[response.status] ?? "HTTP_ERROR",
       body?.message ?? detail?.message ?? text ?? "The server encountered an error. Please try again.",
-      detail?.details ?? [],
+      detail?.details ?? fieldErrors(body?.errors),
       body?.meta?.request_id ?? response.headers["x-request-id"] ?? null,
       retryAfter,
       detail?.reason ?? null,
